@@ -278,6 +278,11 @@ export interface SinfonieInvoke {
     screen?: string
     trail?: string[]
   }) => void
+  /**
+   * The page's last-known screen and trail, pushed every few seconds while it is busy, so a crash report can
+   * carry them when the page is too stuck (a React update loop) to send its own.
+   */
+  'telemetry:breadcrumb': (payload: { screen: string; trail: string[] }) => void
   'logs:open': () => void
   'logs:list': () => ErrorEntry[]
   'logs:clear': () => void
