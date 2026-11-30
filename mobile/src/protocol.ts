@@ -140,6 +140,7 @@ export interface RemoteIncident {
   notes: { at: string; role: string; text: string }[]
 }
 export type ToPhone =
+  | { type: 'suggestions'; workspaceId: string; itemId: string; replies: string[] }
   | { type: 'hello'; host: string; version: string }
   | { type: 'workspaces'; items: RemoteWorkspace[] }
   | { type: 'spaces'; items: RemoteSpace[] }

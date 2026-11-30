@@ -35,6 +35,7 @@ import * as orgSpaces from './services/org-spaces'
 import * as prereqs from './services/prereqs'
 import type { SendBlocker, SendPreflight } from '@shared/types'
 import * as remote from './services/remote'
+import * as replySuggestions from './services/reply-suggestions'
 import { setAuthLinkEmitters, authDone, cancelAuth, authFailureText, AUTH_CANCELLED } from './services/auth-link'
 import * as accounts from './services/accounts'
 import * as mcpTest from './services/mcp-test'
@@ -104,6 +105,10 @@ const emitAgent = (e: Parameters<typeof send<'agent:event'>>[1]): void => {
   recordEvent(e)
   send('agent:event', e)
   remote.onAgentEvent(e)
+  replySuggestions.onAgentEvent(e, (s) => {
+    send('agent:suggestions', s)
+    remote.onSuggestions(s)
+  })
   // A session went idle: a waiting message may take its slot.
   if (e.type === 'status' && !e.busy) void resources.release()
 }

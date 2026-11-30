@@ -22,6 +22,8 @@ export interface State {
   /** A history page is in flight for this workspace. */
   loadingHistory: Record<string, boolean>
   busy: Record<string, boolean>
+  /** Short replies the Mac suggested for a chat's last message; hidden once that message is no longer the last. */
+  suggestions: Record<string, { itemId: string; replies: string[] }>
   lastError: string | null
   /** Set when the Mac confirms a device-started conversation; the New screen navigates to it, then clears it. */
   created: string | null
@@ -30,7 +32,8 @@ export interface State {
   /** Whether the desktop's on-call watcher is polling. */
   onCallRunning: boolean
 }
-let state: State = { pairing: null, connected: false, host: '', workspaces: [], spaces: [], prompts: [], transcripts: {}, transcriptHasMore: {}, loadingHistory: {}, busy: {}, lastError: null, created: null, reviews: [], onCall: [], onCallRunning: false }
+let state: State = { pairing: null, connected: false, host: '', workspaces: [], spaces: [], prompts: [], transcripts: {}, transcriptHasMore: {}, loadingHistory: {}, busy: {},
+  suggestions: {}, lastError: null, created: null, reviews: [], onCall: [], onCallRunning: false }
 const listeners = new Set<(s: State) => void>()
 function set(patch: Partial<State> | ((s: State) => Partial<State>)): void {
   state = { ...state, ...(typeof patch === 'function' ? patch(state) : patch) }
@@ -115,7 +118,7 @@ export async function savePairing(k: string, relay: string): Promise<Pairing> {
 export async function unpair(): Promise<void> {
   await SecureStore.deleteItemAsync(KEY)
   disconnect()
-  set({ pairing: null, workspaces: [], spaces: [], prompts: [], transcripts: {}, transcriptHasMore: {}, loadingHistory: {}, busy: {}, host: '', created: null, reviews: [], onCall: [], onCallRunning: false })
+  set({ pairing: null, workspaces: [], spaces: [], prompts: [], transcripts: {}, transcriptHasMore: {}, loadingHistory: {}, busy: {}, suggestions: {}, host: '', created: null, reviews: [], onCall: [], onCallRunning: false })
 }
 
 // ---- device identity (so the Mac can list and name paired devices) ----
@@ -325,6 +328,10 @@ function handle(msg: ToPhone): void {
       break
     case 'busy':
       set((s) => ({ busy: { ...s.busy, [msg.workspaceId]: msg.busy } }))
+      if (msg.busy) clearSuggestions(msg.workspaceId)
+      break
+    case 'suggestions':
+      set((s) => ({ suggestions: { ...s.suggestions, [msg.workspaceId]: { itemId: msg.itemId, replies: msg.replies } } }))
       break
     case 'notifClear':
       dismissWorkspaceNotifs(msg.workspaceId)
@@ -366,8 +373,16 @@ export function oncallDismissProposal(id: string, proposalId: string): void {
   send({ type: 'oncall:dismissProposal', id, proposalId })
   set((s) => ({ onCall: s.onCall.map((i) => (i.id === id ? { ...i, proposals: i.proposals.map((p) => (p.id === proposalId ? { ...p, status: 'dismissed' as const } : p)) } : i)) }))
 }
+function clearSuggestions(workspaceId: string): void {
+  set((s) => {
+    if (!(workspaceId in s.suggestions)) return s
+    const { [workspaceId]: _gone, ...rest } = s.suggestions
+    return { suggestions: rest }
+  })
+}
 export function sendMessage(workspaceId: string, text: string): void {
   send({ type: 'send', workspaceId, text })
+  clearSuggestions(workspaceId)
   set((s) => ({ transcripts: { ...s.transcripts, [workspaceId]: [...(s.transcripts[workspaceId] ?? []), { id: 'local-' + Date.now(), role: 'user', blocks: [{ type: 'text', text }], createdAt: new Date().toISOString() }] } }))
 }
 export function answerPermission(requestId: string, decision: 'allow' | 'always' | 'deny'): void {
