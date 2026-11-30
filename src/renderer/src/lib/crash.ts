@@ -13,6 +13,8 @@ export type CrashKind = 'uncaught' | 'rejection' | 'render'
 
 const TRAIL = 20
 const REPEAT_MS = 10_000
+/** At most one snapshot to the main process this often, and only when the trail changed. */
+const PUSH_MS = 3_000
 
 const trail: { step: string; n: number }[] = []
 const sent = new Map<string, number>()
@@ -22,6 +24,9 @@ const sent = new Map<string, number>()
  * collapse into a count, so a loop shows up as one line with a large count instead of filling the trail.
  */
 export function note(step: string): void {
+  // Defensive: the snapshot goes straight to window.sinfonie today, but through lib/api it would log itself and re-arm forever.
+  if (step.startsWith('call telemetry:')) return
+  schedulePush()
   const last = trail[trail.length - 1]
   if (last && last.step === step) {
     last.n++
@@ -29,6 +34,26 @@ export function note(step: string): void {
   }
   trail.push({ step, n: 1 })
   if (trail.length > TRAIL) trail.shift()
+}
+
+const trailLines = (): string[] => trail.map((t) => (t.n > 1 ? `${t.step} x${t.n}` : t.step))
+
+let pushTimer: number | undefined
+/**
+ * Tell the main process where the page is, so that if the page later hangs in an update loop and cannot report
+ * itself, the bare console report still names the screen and the calls before it. A loop that starves timers
+ * leaves the last snapshot in place, which is the point.
+ */
+function schedulePush(): void {
+  if (pushTimer !== undefined) return
+  pushTimer = window.setTimeout(() => {
+    pushTimer = undefined
+    try {
+      void window.sinfonie.invoke('telemetry:breadcrumb', { screen: screen(), trail: trailLines() }).catch(() => undefined)
+    } catch {
+      /* never throw from the reporter */
+    }
+  }, PUSH_MS)
 }
 
 /** Where the person was: the view, the open inspector tab, and the workspace if one is selected. */
@@ -62,7 +87,7 @@ export function report(kind: CrashKind, thrown: unknown, componentStack?: string
       stack: thrown instanceof Error ? (thrown.stack ?? '').split('\n').slice(0, 14).join('\n') : undefined,
       componentStack: components || undefined,
       screen: screen(),
-      trail: trail.map((t) => (t.n > 1 ? `${t.step} x${t.n}` : t.step))
+      trail: trailLines()
     })
   } catch {
     /* never throw from the reporter */

@@ -106,6 +106,16 @@ const RICH_GRACE = 1500
 const heldConsole = new Map<string, NodeJS.Timeout>()
 const richSeen = new Map<string, number>()
 
+/**
+ * The page's last-known screen and trail. A page stuck in an update loop (React #185) cannot send its own
+ * crash report, so the bare console report borrows this snapshot instead; it names the screen and the calls
+ * leading up to the loop, though not the component.
+ */
+let breadcrumb: { at: number; screen: string; trail: string[] } | null = null
+export function noteBreadcrumb(p: { screen: string; trail: string[] }): void {
+  breadcrumb = { at: Date.now(), screen: String(p.screen).slice(0, 200), trail: (p.trail ?? []).slice(-20).map((t) => String(t).slice(0, 120)) }
+}
+
 /** The error text without its "Uncaught" wrapper, so both views of one crash share a key. */
 function coreMessage(m: string): string {
   return m
@@ -151,7 +161,12 @@ export function rendererConsoleError(message: string, sourceId: string, line: nu
   if ((richSeen.get(key) ?? 0) > now - RICH_GRACE || heldConsole.has(key)) return
   const timer = setTimeout(() => {
     heldConsole.delete(key)
-    reportCrash('renderer:console', new Error(message), { source: `${sourceId}:${line}` })
+    const bc = breadcrumb
+    reportCrash('renderer:console', new Error(message), {
+      source: `${sourceId}:${line}`,
+      // Last known, not exact: pushed by the page a few seconds apart, so the loop itself may be missing.
+      ...(bc ? { screen: bc.screen, trail: bc.trail.join(' -> '), snapshotAgeS: String(Math.round((Date.now() - bc.at) / 1000)) } : {})
+    })
   }, RICH_GRACE)
   timer.unref()
   heldConsole.set(key, timer)
