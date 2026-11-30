@@ -20,6 +20,7 @@ export function QuestionCard({ req }: { req: QuestionRequest }): React.JSX.Eleme
   const [error, setError] = useState<string | null>(null)
   const guided = useGuided()
   const agent = useWords().agent
+  const single = req.questions.length === 1
   /** Sends one answer; the card stays (with the error) when it fails, so nothing typed is lost. */
   const deliver = async (response: Parameters<typeof answer>[0]): Promise<void> => {
     setBusy(true)
@@ -105,11 +106,16 @@ export function QuestionCard({ req }: { req: QuestionRequest }): React.JSX.Eleme
           {error}
         </div>
       )}
-      <div className="mt-4 flex items-center gap-2">
-        <input className={clsx(inputCls, 'flex-1')} placeholder="Or reply in your own words instead…" value={reply} onChange={(e) => setReply(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void sendReply()} />
-        <Button variant="ghost" size="sm" disabled={busy || !reply.trim()} onClick={sendReply}>
-          Reply
-        </Button>
+      <div className={clsx('mt-4 flex items-center gap-2', single && 'justify-end')}>
+        {/* With one question, "Other" already takes a free-text answer; a second box would only repeat it. */}
+        {!single && (
+          <>
+            <input className={clsx(inputCls, 'flex-1')} placeholder="Or answer every question in one message…" value={reply} onChange={(e) => setReply(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void sendReply()} />
+            <Button variant="ghost" size="sm" disabled={busy || !reply.trim()} onClick={sendReply}>
+              Send message
+            </Button>
+          </>
+        )}
         <Button variant="primary" disabled={busy || !complete} onClick={submit}>
           <Send size={13} /> {busy ? 'Sending…' : 'Answer'}
         </Button>
