@@ -729,7 +729,7 @@ export function registerIpc(): void {
   })
   handle('shell:openExternal', (url) => {
     // Web links, plus the one System Settings pane the app points to (Notifications, when macOS blocks them).
-    if (/^https?:\/\//.test(url) || /^x-apple\.systempreferences:com\.apple\.Notifications-Settings\.extension(\?id=[\w.-]+)?$/.test(url)) void shell.openExternal(url)
+    if (/^https?:\/\//.test(url) || /^x-apple\.systempreferences:com\.apple\.Notifications-Settings\.extension(\?id=[\w.-]+)?$/.test(url)) void shell.openExternal(url).catch(() => undefined)
   })
 
   // ---- claude accounts ----

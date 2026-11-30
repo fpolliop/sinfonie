@@ -91,8 +91,8 @@ function buildMenu(): void {
         { label: 'Take the Tour', click: () => sendToWindows('ui:openOnboarding', { kind: 'tour' }) },
         { type: 'separator' },
         { label: 'Check for Updates…', click: () => void checkForUpdateFromMenu().catch((err) => logError('updates:menu', err)) },
-        { label: 'sinfonie.dev', click: () => void shell.openExternal('https://sinfonie.dev') },
-        { label: 'Release Notes', click: () => void shell.openExternal('https://github.com/fpolliop/sinfonie-releases/releases') }
+        { label: 'sinfonie.dev', click: () => void shell.openExternal('https://sinfonie.dev').catch(() => undefined) },
+        { label: 'Release Notes', click: () => void shell.openExternal('https://github.com/fpolliop/sinfonie-releases/releases').catch(() => undefined) }
       ]
     }
   ]
@@ -203,7 +203,8 @@ function createWindow(): void {
   win.webContents.on('render-process-gone', (_e, details) => console.error('[renderer] process gone:', details.reason))
   win.webContents.on('did-fail-load', (_e, code, desc, url) => logError('renderer:did-fail-load', new Error(`${code} ${desc}`), { url }))
   win.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url)
+    // No app for the link's scheme rejects; nothing to tell the user beyond the click doing nothing.
+    void shell.openExternal(url).catch(() => undefined)
     return { action: 'deny' }
   })
 
