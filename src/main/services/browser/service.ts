@@ -69,6 +69,15 @@ function publish(workspaceId: string): void {
   emitState?.(snapshot(workspaceId))
 }
 
+/** Remove a tab's view from the window; a view that is already gone is not an error. */
+function detach(win: BrowserWindow, t: BrowserTab): void {
+  try {
+    win.contentView.removeChildView(t.view)
+  } catch {
+    /* already destroyed or not attached */
+  }
+}
+
 /** Attach the active tab's view at the reported bounds; detach everything else. */
 function sync(workspaceId: string): void {
   const win = mainWindow
@@ -76,7 +85,8 @@ function sync(workspaceId: string): void {
   if (!win || win.isDestroyed()) return
   const active = s.tabs.find((t) => t.id === s.activeId) ?? null
   for (const t of s.tabs) {
-    const show = suspended === 0 && t === active && s.bounds && s.bounds.width > 0 && s.bounds.height > 0
+    // A tab whose page was destroyed cannot be attached: Electron throws "Can't add a destroyed child view".
+    const show = !t.wc.isDestroyed() && suspended === 0 && t === active && s.bounds && s.bounds.width > 0 && s.bounds.height > 0
     if (show) {
       if (s.attachedId !== t.id) {
         win.contentView.addChildView(t.view)
@@ -84,7 +94,7 @@ function sync(workspaceId: string): void {
       }
       t.view.setBounds(s.bounds!)
     } else if (s.attachedId === t.id) {
-      win.contentView.removeChildView(t.view)
+      detach(win, t)
       s.attachedId = null
     }
   }
@@ -169,7 +179,7 @@ export function hideAll(): void {
   for (const [id, s] of state) {
     if (s.attachedId) {
       const t = s.tabs.find((x) => x.id === s.attachedId)
-      if (t) mainWindow.contentView.removeChildView(t.view)
+      if (t) detach(mainWindow, t)
       s.attachedId = null
     }
     void id

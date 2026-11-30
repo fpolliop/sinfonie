@@ -29,6 +29,9 @@ export const postgres: Driver<PgLive> = {
     }
     const config: pg.ClientConfig = { ...(opts as pg.ClientConfig), user, password: secrets.password, database: conn.database, connectionTimeoutMillis: 20_000, application_name: 'sinfonie' }
     const client = new pg.Client(config)
+    // An idle connection the server drops (restart, admin termination) emits 'error'; with no listener Node
+    // raises it as an uncaught exception. The next query on this client fails with a clear message instead.
+    client.on('error', () => undefined)
     try {
       await client.connect()
     } catch (err) {
@@ -114,6 +117,7 @@ export const postgres: Driver<PgLive> = {
     const pid = (l.client as unknown as { processID?: number }).processID
     if (!pid) throw new Error('No backend pid yet.')
     const side = new pg.Client(l.config)
+    side.on('error', () => undefined)
     await side.connect()
     try {
       await side.query('SELECT pg_cancel_backend($1)', [pid])
