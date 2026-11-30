@@ -25,6 +25,8 @@ interface WorkspaceChat {
   /** Images attached to the draft, not sent yet. */
   images: PendingImage[]
   queue: { id: string; text: string }[]
+  /** Short replies offered as chips for the assistant message `itemId`; stale as soon as the conversation moves on. */
+  suggestions?: { itemId: string; replies: string[] }
 }
 
 interface ChatState {
@@ -179,13 +181,16 @@ export const useChat = create<ChatState>((set, get) => ({
           next = { ...next, sessionId: e.sessionId, model: e.model }
           break
         case 'status':
-          next = { ...next, busy: e.busy }
+          next = { ...next, busy: e.busy, suggestions: e.busy ? undefined : next.suggestions }
           break
         case 'queue':
           next = { ...next, queue: e.items }
           break
+        case 'user_message':
+          next = { ...next, suggestions: undefined }
+          break
         case 'assistant_start':
-          next = { ...next, busy: true }
+          next = { ...next, busy: true, suggestions: undefined }
           break
         case 'result': {
           // Failures are rendered as system items in the transcript now.
@@ -246,6 +251,7 @@ export const useChat = create<ChatState>((set, get) => ({
       pending = []
       for (const ev of batch) get().handleEvent(ev)
     }
+    api.on('agent:suggestions', (sg) => set((s) => updateChat(s, sg.workspaceId, (c) => ({ ...c, suggestions: { itemId: sg.itemId, replies: sg.replies } }))))
     api.on('agent:event', (e) => {
       if (e.type === 'text_delta' || e.type === 'thinking_delta') {
         const last = pending[pending.length - 1]

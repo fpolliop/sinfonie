@@ -16,6 +16,7 @@ import { useChat } from '@/stores/chat'
 import { useApp } from '@/stores/app'
 import { useResources, subscribeResources } from '@/stores/resources'
 import { Markdown } from '@/lib/markdown'
+import { SuggestedReplies } from './SuggestedReplies'
 import { Button, Spinner } from './ui'
 import { useGuided, words } from '@/lib/guided'
 import { friendlyError, rawMessage } from '@/lib/errors'
@@ -529,6 +530,7 @@ function ChatPaneInner({ workspaceId }: { workspaceId: string }): React.JSX.Elem
                 </span>
               </div>
             )}
+            <SuggestedReplies workspaceId={workspaceId} disabled={disabled} />
             <input ref={fileInput} type="file" accept="image/*" multiple className="hidden" onChange={(e) => (e.target.files?.length && void addImages(workspaceId, Array.from(e.target.files)), (e.target.value = ''))} />
             <div className="relative">
               {mentionOptions.length > 0 && (

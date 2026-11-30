@@ -21,6 +21,7 @@ export function ChatScreen(): React.JSX.Element {
   const hasMore = useStore((s) => s.transcriptHasMore[id] ?? false)
   const loadingHistory = useStore((s) => s.loadingHistory[id] ?? false)
   const busyFlag = useStore((s) => s.busy[id])
+  const suggestion = useStore((s) => s.suggestions[id])
   const connected = useStore((s) => s.connected)
   const prompts = useStore((s) => s.prompts.filter((p) => p.request.workspaceId === id))
   const busy = busyFlag ?? ws?.busy ?? false
@@ -191,6 +192,15 @@ export function ChatScreen(): React.JSX.Element {
             {prompts.length > 0 && <Dot tone="need" size={7} />}
           </Pressable>
         )}
+        {suggestion && !busy && !text.trim() && suggestion.itemId === items?.[items.length - 1]?.id && (
+          <View style={s.suggestions} accessibilityLabel="Suggested replies">
+            {suggestion.replies.map((r) => (
+              <Pressable key={r} onPress={() => { void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); sendMessage(id, r); setAtBottom(true) }} accessibilityRole="button" style={({ pressed }) => [s.suggestion, pressed && { opacity: 0.7 }]}>
+                <Text style={s.suggestionText}>{r}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
         <View style={[s.composer, { paddingBottom: Math.max(insets.bottom, 10) }]}>
           <TextInput value={text} onChangeText={setText} placeholder={busy ? 'Queue a message…' : 'Message the agent'} placeholderTextColor={C.dim} multiline style={s.input} />
           <Pressable onPress={doSend} disabled={!text.trim()} style={({ pressed }) => [s.send, !text.trim() && { opacity: 0.4 }, pressed && { opacity: 0.8 }]}>
@@ -207,6 +217,9 @@ const s = StyleSheet.create({
   header: { alignSelf: 'center', width: '100%', maxWidth: MAX_W, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: S.sm, paddingBottom: S.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.border, backgroundColor: C.bg },
   stop: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 6, borderRadius: R.pill, backgroundColor: 'rgba(248,113,113,.14)', borderWidth: 1, borderColor: 'rgba(248,113,113,.35)' },
   toBottom: { position: 'absolute', right: 14, bottom: 84, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, height: 34, borderRadius: 17, backgroundColor: C.panel2, borderWidth: 1, borderColor: C.border2 },
+  suggestions: { alignSelf: 'center', width: '100%', maxWidth: MAX_W, flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 12, paddingTop: 8 },
+  suggestion: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, borderRadius: R.pill, backgroundColor: '#161c33', borderWidth: 1, borderColor: '#3b4a7a' },
+  suggestionText: { color: '#c7d3ff', fontSize: 15, fontWeight: '600' },
   composer: { alignSelf: 'center', width: '100%', maxWidth: MAX_W, flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border, backgroundColor: C.bg },
   input: { flex: 1, maxHeight: 130, minHeight: 42, borderWidth: 1, borderColor: C.border2, backgroundColor: C.panel, color: C.text, borderRadius: 21, paddingHorizontal: 15, paddingTop: 11, paddingBottom: 11, fontSize: 15 },
   send: { width: 42, height: 42, borderRadius: 21, backgroundColor: C.accent2, alignItems: 'center', justifyContent: 'center' },

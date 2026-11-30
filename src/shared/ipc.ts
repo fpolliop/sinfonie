@@ -36,6 +36,7 @@ import type { MaestroMemoryCategory, MaestroMemoryEntry, MaestroConversation, Ma
   WorkspaceStatusDef,
   CreateWorkspaceInput,
   PermissionRequest,
+  ReplySuggestions,
   PermissionResponse,
   QuestionRequest,
   QuestionResponse,
@@ -621,6 +622,8 @@ export interface SinfonieInvoke {
 export interface SinfonieEvents {
   'store:changed': StoreData
   'agent:event': AgentEvent
+  /** Suggested replies for the workspace's last assistant message. */
+  'agent:suggestions': ReplySuggestions
   'agent:permission': PermissionRequest
   'agent:question': QuestionRequest
   /** A prompt was answered from another surface (the phone). */

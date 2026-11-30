@@ -246,6 +246,7 @@ function PreferencesPage(): React.JSX.Element {
       <ModeField />
       <ThemeField />
       <NotificationsField />
+        <ReplySuggestionsField />
     </div>
   )
 }
@@ -267,6 +268,17 @@ function ThemeField(): React.JSX.Element {
           { id: 'dark', label: 'Dark' }
         ]}
       />
+    </Field>
+  )
+}
+
+/** Suggested replies: one small model call per finished turn, on the Claude login. On unless switched off. */
+function ReplySuggestionsField(): React.JSX.Element {
+  const enabled = useApp((s) => s.settings.replySuggestions !== false)
+  const go = useGo()
+  return (
+    <Field label="Suggested replies" hint="After the agent finishes, Sinfonie asks a small, fast model for two or three short replies and shows them as one-tap buttons here and on your phone. Each one is a small extra call on your Claude login, counted in Usage.">
+      <Toggle checked={enabled} onChange={(v) => void go(() => api.invoke('settings:update', { replySuggestions: v }))} label="Offer quick replies when the agent finishes" />
     </Field>
   )
 }

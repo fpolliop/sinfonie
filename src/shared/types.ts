@@ -1121,6 +1121,8 @@ export interface Settings {
   maestro?: MaestroSettings
   /** Desktop notification when a turn finishes while the app is in the background. Off until the user opts in under Preferences. */
   desktopNotifications?: boolean
+  /** Two or three short suggested replies after the agent finishes a turn (one small model call on the Claude login). On unless set to false. */
+  replySuggestions?: boolean
   /** The user's own todo statuses, shown as board columns between In progress and Done. */
   noteStatuses?: NoteStatusDef[]
   resources?: ResourceSettings
@@ -1262,7 +1264,16 @@ export interface RemoteIncident {
   notes: { at: string; role: string; text: string }[]
 }
 /** Desktop → phone, inside the encrypted envelope. */
+/** Short replies the person might send next, offered as one-tap chips on the desktop chat and the phone. */
+export interface ReplySuggestions {
+  workspaceId: string
+  /** The assistant message they answer; the chips are stale once the transcript moves past it. */
+  itemId: string
+  replies: string[]
+}
+
 export type RemoteToPhone =
+  | { type: 'suggestions'; workspaceId: string; itemId: string; replies: string[] }
   | { type: 'hello'; host: string; version: string }
   | { type: 'workspaces'; items: RemoteWorkspace[] }
   | { type: 'spaces'; items: RemoteSpace[] }

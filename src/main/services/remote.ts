@@ -20,8 +20,9 @@ import QRCode from 'qrcode'
 import { getStore } from '../store'
 import { anchorOf, statusesFor, workspaceStages } from '@shared/types'
 import { getTranscript } from './transcripts'
+import { cachedFor as cachedSuggestions } from './reply-suggestions'
 import * as agent from './agent'
-import type { AgentEvent, ChatItem, Incident, IncidentStatus, OnCallState, PermissionRequest, PermissionResponse, QuestionRequest, QuestionResponse, RemoteDevice, RemoteFromPhone, RemoteIncident, RemotePrompt, RemoteReviewPr, RemoteSettings, RemoteStatus, RemoteSpace, RemoteToPhone, RemoteWorkspace, Severity } from '@shared/types'
+import type { AgentEvent, ChatItem, Incident, IncidentStatus, OnCallState, PermissionRequest, PermissionResponse, QuestionRequest, QuestionResponse, RemoteDevice, RemoteFromPhone, RemoteIncident, RemotePrompt, RemoteReviewPr, RemoteSettings, RemoteStatus, RemoteSpace, RemoteToPhone, RemoteWorkspace, ReplySuggestions, Severity } from '@shared/types'
 
 export const RELAY_URL = process.env.SINFONIE_RELAY_URL ?? 'https://relay.sinfonie.dev'
 const PHONE_URL = process.env.SINFONIE_PHONE_URL ?? 'https://sinfonie.dev/m/'
@@ -447,6 +448,9 @@ async function handle(msg: RemoteFromPhone): Promise<void> {
         const t = transcriptTail(msg.workspaceId)
         await send({ type: 'transcript', workspaceId: msg.workspaceId, items: t.items, hasMore: t.hasMore })
         await send({ type: 'busy', workspaceId: msg.workspaceId, busy: agent.isBusy(msg.workspaceId) })
+        // Chips generated while this chat was closed on the phone.
+        const sg = cachedSuggestions(msg.workspaceId)
+        if (sg) await send({ type: 'suggestions', workspaceId: sg.workspaceId, itemId: sg.itemId, replies: sg.replies })
         break
       }
       case 'history': {
@@ -503,6 +507,11 @@ async function handle(msg: RemoteFromPhone): Promise<void> {
 }
 
 // ---------- inputs from the app ----------
+/** Suggested replies for a workspace's last message, for a phone that has that chat open. */
+export function onSuggestions(s: ReplySuggestions): void {
+  if (!pairingKey() || phones === 0 || !subscribed.has(s.workspaceId)) return
+  void send({ type: 'suggestions', workspaceId: s.workspaceId, itemId: s.itemId, replies: s.replies })
+}
 /** Called after the transcript recorded the event. */
 export function onAgentEvent(e: AgentEvent): void {
   if (!pairingKey()) return
