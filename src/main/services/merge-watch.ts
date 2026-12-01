@@ -6,6 +6,10 @@
  * approved, green, mergeable PR gets a "ready to merge" note. Only what changed since the last look
  * is proposed, so the same failure is not proposed twice. Phase 2 (merge-update.ts): a branch that is behind
  * or conflicts with its base is updated or merged in from the card, with conflicts handed to the agent.
+ * Phases 3 and 4 (merge-act.ts): on Act, the same actions run after each look without the click, within limits;
+ * auto-merge, a space opt-in, merges what is approved, green and clean. `gh pr view <branch>` finds the branch's
+ * pull request whoever opened it and wherever, so a PR opened outside Sinfonie from a workspace's branch is
+ * watched too.
  */
 import { BrowserWindow, Notification } from 'electron'
 import { nanoid } from 'nanoid'
@@ -14,7 +18,8 @@ import { behindBy, repoPrStatus } from './github'
 import { getWorkspace, patchWorkspace } from './workspaces'
 import { buildAddressPrompt, buildCiPrompt, buildConflictPrompt } from '@shared/merge-prompts'
 import { headOf, inProgressOp } from './merge-update'
-import type { MergeProposal, MergeWatch, Workspace } from '@shared/types'
+import * as mergeAct from './merge-act'
+import type { MergeProposal, MergeWatch, RepoPr, Workspace } from '@shared/types'
 
 const POLL_MS = 4 * 60 * 1000
 const checking = new Set<string>()
@@ -46,8 +51,10 @@ export async function check(workspaceId: string): Promise<MergeProposal[]> {
     const fresh: MergeProposal[] = []
     let lastError: string | undefined
     const now = new Date().toISOString()
+    const statuses = new Map<string, RepoPr>()
     for (const repo of ws.repos) {
       const st = await repoPrStatus(repo.repoId, repo.worktreePath, repo.branch)
+      statuses.set(repo.repoId, st)
       if (st.error) lastError = st.error
       const pr = st.pr
       if (!pr || pr.state !== 'OPEN') {
@@ -61,14 +68,14 @@ export async function check(workspaceId: string): Promise<MergeProposal[]> {
       const conflict = pr.mergeable === 'CONFLICTING'
       const settled = pr.checks.every((c) => c.status === 'success' || c.status === 'neutral' || c.status === 'skipped')
       const ready = !pr.isDraft && pr.mergeable === 'MERGEABLE' && settled && (pr.reviewDecision === 'APPROVED' || pr.reviewDecision === '')
-      const base = { repoId: repo.repoId, repoName: repo.repoName, pr: pr.number, prUrl: pr.url, createdAt: now }
+      const base = { repoId: repo.repoId, repoName: repo.repoName, pr: pr.number, prUrl: pr.url, createdAt: now, author: pr.author }
 
       const newlyFailing = failingChecks.filter((c) => !prev?.failing.includes(c.name))
-      if (newlyFailing.length) fresh.push({ ...base, id: nanoid(8), kind: 'ci', title: `${newlyFailing.length === 1 ? `${newlyFailing[0].name} is` : `${newlyFailing.length} checks are`} failing on ${repo.repoName} #${pr.number}.`, prompt: buildCiPrompt(repo, pr, failingChecks) })
+      if (newlyFailing.length) fresh.push({ ...base, id: nanoid(8), kind: 'ci', subjects: failing, title: `${newlyFailing.length === 1 ? `${newlyFailing[0].name} is` : `${newlyFailing.length} checks are`} failing on ${repo.repoName} #${pr.number}.`, prompt: buildCiPrompt(repo, pr, failingChecks) })
       const newThreads = unresolved.filter((t) => !prev?.threads.includes(t.id))
       if (newThreads.length) {
         const who = Array.from(new Set(newThreads.flatMap((t) => t.comments.slice(0, 1).map((c) => c.author)))).join(', ')
-        fresh.push({ ...base, id: nanoid(8), kind: 'review', title: `${newThreads.length} new review comment${newThreads.length === 1 ? '' : 's'} on ${repo.repoName} #${pr.number}${who ? ` from ${who}` : ''}.`, prompt: buildAddressPrompt(ws, unresolved.map((thread) => ({ repo, pr, thread }))) })
+        fresh.push({ ...base, id: nanoid(8), kind: 'review', subjects: unresolved.map((t) => t.id), threads: unresolved.map((t) => ({ id: t.id, url: t.comments[0]?.url ?? pr.url })), title: `${newThreads.length} new review comment${newThreads.length === 1 ? '' : 's'} on ${repo.repoName} #${pr.number}${who ? ` from ${who}` : ''}.`, prompt: buildAddressPrompt(ws, unresolved.map((thread) => ({ repo, pr, thread }))) })
       }
       if (conflict && !prev?.conflict) fresh.push({ ...base, id: nanoid(8), kind: 'conflict', baseRefName: pr.baseRefName, title: `${repo.repoName} #${pr.number} conflicts with ${pr.baseRefName}.`, prompt: buildConflictPrompt(repo, pr) })
       // Behind, when branch protection requires the branch to be up to date before merging (phase 2).
@@ -79,7 +86,8 @@ export async function check(workspaceId: string): Promise<MergeProposal[]> {
       }
       if (ready && !prev?.ready) fresh.push({ ...base, id: nanoid(8), kind: 'ready', title: `${repo.repoName} #${pr.number} is ${pr.reviewDecision === 'APPROVED' ? 'approved, ' : ''}green and ready to merge.` })
 
-      seen[repo.repoId] = { pr: pr.number, failing, threads: unresolved.map((t) => t.id), conflict, ready, behind }
+      const tried = seen[repo.repoId]?.autoMergeTried
+      seen[repo.repoId] = { pr: pr.number, failing, threads: unresolved.map((t) => t.id), conflict, ready, behind, ...(tried ? { autoMergeTried: tried } : {}) }
     }
     // A merge Sinfonie started: once git is no longer in the middle of it, it was either finished (the
     // branch moved past where it started: resolved locally, waiting for a push) or aborted outside Sinfonie.
@@ -103,6 +111,8 @@ export async function check(workspaceId: string): Promise<MergeProposal[]> {
     const keep = current.filter((p) => {
       // A merge Sinfonie started stays on screen (with Abort) until it is finished or aborted, whatever GitHub says.
       if (p.inProgress) return true
+      // An Act round in flight keeps its card too; merge-act drops or releases it when the round ends.
+      if (p.acting) return true
       if (fresh.some((f) => f.repoId === p.repoId && f.kind === p.kind)) return false
       const s = seen[p.repoId]
       if (!s || s.pr !== p.pr) return false
@@ -115,7 +125,10 @@ export async function check(workspaceId: string): Promise<MergeProposal[]> {
     // A conflict proposal waiting on the agent is not doubled by a fresh one for the same PR.
     const dedup = fresh.filter((f) => !keep.some((k) => k.inProgress && k.repoId === f.repoId && k.kind === f.kind))
     patchWorkspace(workspaceId, { mergeWatch: { ...latest, seen, proposals: [...keep, ...dedup], checkedAt: now, ...(lastError ? { lastError } : { lastError: undefined }) } })
-    if (dedup.length) announce(ws, dedup)
+    // On Act, fresh proposals are acted on rather than announced; what Act mode leaves to the person says so on the card.
+    if (dedup.length && mergeAct.effectiveAutonomy(ws) !== 'act') announce(ws, dedup)
+    // Phases 3 and 4, after the state is saved: auto-merge, then Act rounds. Not awaited: a round can take minutes.
+    void mergeAct.afterCheck(workspaceId, statuses).catch((err) => console.warn('[merge-act]', err))
     return dedup
   } finally {
     checking.delete(workspaceId)

@@ -126,6 +126,50 @@ interface RawThread {
   comments: { nodes: { id: string; author: { login: string } | null; body: string; url: string; createdAt: string }[] }
 }
 
+// ---------- keep it mergeable, act mode and auto-merge (feedback #50) ----------
+
+const viewerCache = new Map<string, { login: string; at: number }>()
+/** The gh login on this Mac, cached for an hour per worktree: Act mode and auto-merge only touch the person's own PRs. */
+export async function viewerLogin(worktreePath: string): Promise<string> {
+  const hit = viewerCache.get(worktreePath)
+  if (hit && Date.now() - hit.at < 3600_000) return hit.login
+  const login = (await gh(['api', 'user', '--jq', '.login'], worktreePath)).trim()
+  if (login) viewerCache.set(worktreePath, { login, at: Date.now() })
+  return login
+}
+
+const REPLY_MUTATION = `mutation($thread:ID!,$body:String!){ addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$thread, body:$body}){ comment{ url } } }`
+const RESOLVE_MUTATION = `mutation($thread:ID!){ resolveReviewThread(input:{threadId:$thread}){ thread{ isResolved } } }`
+
+/** Post a reply on a review thread. Leaves the Mac; the caller signs it so reviewers know an agent wrote it. */
+export async function replyOnThread(worktreePath: string, threadId: string, body: string): Promise<string | undefined> {
+  const out = JSON.parse(await gh(['api', 'graphql', '-f', `query=${REPLY_MUTATION}`, '-F', `thread=${threadId}`, '-f', `body=${body}`], worktreePath)) as { data?: { addPullRequestReviewThreadReply?: { comment?: { url?: string } } } }
+  return out.data?.addPullRequestReviewThreadReply?.comment?.url
+}
+
+/** Mark a review thread resolved. Only called after a reply was posted on it, and only when the request was fully met. */
+export async function resolveThread(worktreePath: string, threadId: string): Promise<void> {
+  await gh(['api', 'graphql', '-f', `query=${RESOLVE_MUTATION}`, '-F', `thread=${threadId}`], worktreePath)
+}
+
+export type MergeMethod = 'squash' | 'merge' | 'rebase'
+/**
+ * The merge method the repository allows, squash first (one commit, the most common team setting), then a merge
+ * commit, then GitHub's rebase merge (which rewrites nothing on the Mac). Null when the repository allows none, or
+ * when that could not be read: auto-merge then does nothing rather than guess.
+ */
+export async function repoMergeMethod(worktreePath: string): Promise<MergeMethod | null> {
+  try {
+    const j = JSON.parse(await gh(['repo', 'view', '--json', 'squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed'], worktreePath)) as { squashMergeAllowed?: boolean; mergeCommitAllowed?: boolean; rebaseMergeAllowed?: boolean }
+    if (j.squashMergeAllowed) return 'squash'
+    if (j.mergeCommitAllowed) return 'merge'
+    if (j.rebaseMergeAllowed) return 'rebase'
+    return null
+  } catch {
+    return null
+  }
+}
+
 /** GitHub's "Update branch": merges the base into the PR's branch on GitHub (a merge commit). Leaves the Mac. */
 export async function updatePrBranch(worktreePath: string, prNumber: number): Promise<void> {
   await gh(['api', '-X', 'PUT', `repos/{owner}/{repo}/pulls/${prNumber}/update-branch`], worktreePath)

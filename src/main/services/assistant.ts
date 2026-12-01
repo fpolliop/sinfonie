@@ -293,6 +293,9 @@ function digestSince(since: string): string {
   if (ran.length) lines.push(`Scheduled agent runs: ${ran.join('; ')}`)
   const incidents = oncall.state().incidents.filter((i) => (i as unknown as { createdAt?: string }).createdAt && (i as unknown as { createdAt: string }).createdAt > since)
   if (incidents.length) lines.push(`New on-call incidents: ${incidents.map((i) => i.title).join('; ')}`)
+  // Keep it mergeable's trail: what Act mode and auto-merge did on the person's behalf (the design guide's "Trail").
+  const acted = all.flatMap((w) => (w.mergeWatch?.trail ?? []).filter((t) => t.at > since).map((t) => `${w.name}: ${t.text}`))
+  if (acted.length) lines.push(`Keep it mergeable did on its own: ${acted.slice(-6).join(' ')}${acted.length > 6 ? ` (${acted.length - 6} earlier entries in the workspaces' trails)` : ''}`)
   return lines.length ? `Since the previous conversation (${since.slice(0, 16).replace('T', ' ')}):\n${lines.map((l) => `- ${l}`).join('\n')}\n\n` : ''
 }
 
@@ -326,6 +329,8 @@ export function suggestions(): MaestroSuggestion[] {
   for (const { a, r } of agentsRan) out.push({ kind: 'agent', label: `${a.icon ? `${a.icon} ` : ''}${a.name} ran ${r!.startedAt.slice(11, 16)}`, text: `What did ${a.name} report in its last scheduled run, and did it file anything?`, id: a.id })
   const incidents = oncall.state().incidents.filter((i) => i.status !== 'resolved' && i.status !== 'dismissed')
   if (incidents.length) out.push({ kind: 'oncall', label: `${incidents.length} open incident${incidents.length === 1 ? '' : 's'}`, text: 'Walk me through the open on-call incidents.' })
+  const acted = workspaces.filter((w) => w.status !== 'archived' && (w.mergeWatch?.trail ?? []).some((t) => t.at > last))
+  if (acted.length && out.length < 5) out.push({ kind: 'workspace', label: `Keep it mergeable acted on ${acted.length === 1 ? acted[0].name : `${acted.length} workspaces`}`, text: 'What did Keep it mergeable do on my pull requests since we last talked? List each push, reply and merge, and anything it left to me.', id: acted[0].id })
   const open = all.filter((n) => n.kind === 'todo' && !n.done).length
   if (open && out.length < 4) out.push({ kind: 'todos', label: `${open} open todos`, text: 'Give me a short brief of everything left across my notes and todos.' })
   if (spaces.length && out.length < 5) out.push({ kind: 'setup', label: 'What changed lately?', text: 'What changed in Sinfonie since we last talked: workspaces, agents, notes, incidents?' })

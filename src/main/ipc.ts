@@ -70,6 +70,7 @@ import * as assistant from './services/assistant'
 import * as db from './services/db/service'
 import * as mergeWatch from './services/merge-watch'
 import * as mergeUpdate from './services/merge-update'
+import * as mergeAct from './services/merge-act'
 import * as apiDiscover from './services/api/discover'
 import * as designs from './services/designs'
 import * as designSystem from './services/design-system'
@@ -1210,6 +1211,9 @@ export function registerIpc(): void {
   handle('mergeWatch:bringInBase', (id, proposalId) => mergeUpdate.bringInBase(id, proposalId))
   handle('mergeWatch:abort', (id, proposalId) => mergeUpdate.abort(id, proposalId))
   handle('mergeWatch:setStyle', (id, style) => mergeUpdate.setStyle(id, style))
+  handle('mergeWatch:setAutonomy', (id, autonomy) => mergeAct.setAutonomy(id, autonomy))
+  // Act rounds take the same path as a typed message (spend limit, limit warnings, the governor) and speak in the chat.
+  mergeAct.setHost({ send: (id, text) => sendMessage(id, text), isBusy: (id) => agent.isBusy(id), cancelWaiting: (id) => resources.cancelWaiting(id), notice: (id, level, text) => emitAgent({ type: 'notice', workspaceId: id, itemId: nanoid(8), level, text, createdAt: new Date().toISOString() }) })
   mergeWatch.start()
   handle('resources:stopTask', (workspaceId, taskId) => agent.stopTask(workspaceId, taskId))
   handle('resources:cancelWaiting', (workspaceId) => resources.cancelWaiting(workspaceId))

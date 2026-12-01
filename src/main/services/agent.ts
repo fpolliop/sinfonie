@@ -11,6 +11,7 @@ import { toBase64 } from './images'
 import * as usage from './usage'
 import * as limits from './limits'
 import { costModeFor, leanModel, leanBashCommand, leanPrompt, LEAN, LEAN_DISALLOWED } from './cost-mode'
+import * as mergeAct from './merge-act'
 import * as gcp from './gcp'
 import * as dbTools from './db/tools'
 import type { ChatImageRef } from '@shared/types'
@@ -466,32 +467,32 @@ function getOrCreateSession(workspaceId: string, emit: EmitEvent, emitPermission
       PreToolUse: [
         // Before the first route edit, keep the endpoint list as it was, to diff against after the turn.
         { matcher: 'Edit|Write|MultiEdit', hooks: [async (raw: HookInput) => (ownApi && apiTools.isRouteFile(ws.id, editedFile(raw)) && (await Promise.race([apiTools.ensureBaseline(ws.id).catch(() => undefined), new Promise((r) => setTimeout(r, 15_000))])), {})] },
-        ...(lean || budget
-          ? [
-              {
-                hooks: [
-                  async (raw: HookInput) => {
-                    const cap = lean ? LEAN.toolCap : LEAN.budgetToolCap
-                    const input = raw as { tool_name?: string; tool_input?: unknown }
-                    const toolInput = (input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {}) as Record<string, unknown>
-                    flags.leanCalls += 1
-                    if (flags.leanCalls > cap) {
-                      if (!flags.leanCapNoted) {
-                        flags.leanCapNoted = true
-                        emit({ type: 'notice', workspaceId, itemId: nanoid(8), level: 'info', text: `${lean ? 'Lean' : 'Budget'} mode: ${cap} tool calls this turn. The agent stops here and reports; say "continue" to go on.`, createdAt: new Date().toISOString() })
-                      }
-                      return { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'deny' as const, permissionDecisionReason: `${lean ? 'Lean' : 'Budget'} mode: ${cap} tool calls used this turn. Stop now, report what is done and what remains in a few lines, and wait for the user.` } }
-                    }
-                    // Bypass mode never reaches canUseTool, so trim shell output here.
-                    if (lean && mode === 'bypassPermissions' && input.tool_name === 'Bash' && typeof toolInput.command === 'string') {
-                      return { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'allow' as const, updatedInput: { ...toolInput, command: leanBashCommand(toolInput.command) } } }
-                    }
-                    return {}
-                  }
-                ]
+        // The per-turn tool cap: lean and budget modes, and every Keep it mergeable Act round (its spend cap per round).
+        {
+          hooks: [
+            async (raw: HookInput) => {
+              const act = !lean && !budget && mergeAct.isActTurn(workspaceId)
+              if (!lean && !budget && !act) return {}
+              const cap = lean ? LEAN.toolCap : LEAN.budgetToolCap
+              const what = lean ? 'Lean mode' : budget ? 'Budget mode' : 'Keep it mergeable'
+              const input = raw as { tool_name?: string; tool_input?: unknown }
+              const toolInput = (input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {}) as Record<string, unknown>
+              flags.leanCalls += 1
+              if (flags.leanCalls > cap) {
+                if (!flags.leanCapNoted) {
+                  flags.leanCapNoted = true
+                  emit({ type: 'notice', workspaceId, itemId: nanoid(8), level: 'info', text: `${what}: ${cap} tool calls this turn. The agent stops here and reports; say "continue" to go on.`, createdAt: new Date().toISOString() })
+                }
+                return { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'deny' as const, permissionDecisionReason: `${what}: ${cap} tool calls used this turn. Stop now, report what is done and what remains in a few lines, and wait for the user.` } }
               }
-            ]
-          : []),
+              // Bypass mode never reaches canUseTool, so trim shell output here.
+              if (lean && mode === 'bypassPermissions' && input.tool_name === 'Bash' && typeof toolInput.command === 'string') {
+                return { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'allow' as const, updatedInput: { ...toolInput, command: leanBashCommand(toolInput.command) } } }
+              }
+              return {}
+            }
+          ]
+        },
         ...(guardrails
           ? [
               {
