@@ -1,6 +1,6 @@
 # Running: one place for everything Sinfonie is doing
 
-Feedback #65 ("View running jobs"), 2026-09-22. Status: plan, 2026-10-01.
+Feedback #65 ("View running jobs"), 2026-09-22. Status: plan, 2026-10-01; all four phases built, 2026-12-01.
 
 ## Problem
 
@@ -82,11 +82,25 @@ Historical runs and logs (Agents and Review keep theirs), CPU graphs, killing ar
    the user's own terminals while a command runs in them (Stop sends Ctrl-C, the terminal stays open);
    memory on script and on-call rows; on-call cancel also ends the commands the agent started; scheduled
    rows show the clock time. On-call triage and fix PRs already had rows and cancellation from phase 1.
-4. **Maestro**: `running_jobs` and `stop_job` tools; "N things running" in the brief when something
-   has run for unusually long.
+4. **Maestro** (built 2026-12-01): `running_jobs` (every row with its id, elapsed minutes, memory and a
+   `long` flag over 20 minutes; the guided lens sees only its own tasks and Maestro, like the panel) and
+   `stop_job` (routes to `jobs.stop`, asks first by name even under "trusted" autonomy, never resumable);
+   Maestro links the list as `sinfonie://running`. The brief on Maestro home adds a "Running" row only when
+   something has run for unusually long: "3 things running; Attribution has been running for 1h 12m, longer
+   than usual", with Open. Both read the registry through the assistant host, so `jobs.ts` stays the one
+   place that lists and stops.
 
-## Open questions
+## Open questions (resolved 2026-12-01)
 
-- Should a long-running job notify you (for example a turn over 20 minutes, or a script that exited
-  with an error)? Proposal: yes, through the existing desktop notification setting.
-- Does the phone companion get the list? It's cheap once `jobs:changed` exists; proposal: phase 4.
+- Should a long-running job notify you? **Yes**, through the existing desktop notification opt-in
+  (`settings.desktopNotifications`, the same plumbing as merge watch), conservatively: once per job, only
+  agent turns, subagents, standalone runs, reviews and on-call work (never scripts, commands, terminals or
+  Maestro, which can legitimately run for hours), at 20 minutes (`LONG_JOB_MS` in `src/shared/types.ts`), and a
+  click opens Running. A setup, run or archive script that exits with a non-zero code notifies too, with a click
+  opening the workspace; a script stopped by hand exits by signal and stays quiet. Guided mode gets the same
+  notifications in plain words, and only for its own tasks and reviews.
+- Does the phone companion get the list? **Not yet.** The precondition in the proposal does not hold: there
+  is no `jobs:changed` event (the desktop polls `jobs:list` every few seconds), so the phone would need either
+  a push diff on the desktop side or its own polling, plus a new `ToPhone` message, a store case, a screen and
+  a drawer entry in the React Native app, and a Stop that routes back. That is a phone feature of its own, not
+  a cheap add-on; revisit when the phone's next round of work is planned.

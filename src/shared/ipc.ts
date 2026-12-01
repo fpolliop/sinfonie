@@ -681,6 +681,8 @@ export interface SinfonieEvents {
   'ui:openOnCall': { incidentId?: string }
   /** Show a generated view (Maestro saved or opened one): Home on it, or the workspace on its tab. */
   'ui:openView': { viewId: string; workspaceId?: string }
+  /** Open the Running list (a long-running job's notification was clicked). */
+  'ui:openRunning': Record<string, never>
   /** An agent started using the browser of this workspace; the renderer brings the pane forward. */
   'browser:agentActive': { workspaceId: string }
   /** Connect GitHub progress (code to enter, done, failed). */

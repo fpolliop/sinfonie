@@ -12,6 +12,8 @@ import { useOnCall, subscribeOnCall } from '@/stores/oncall'
 import { useUsage, subscribeUsage, windowLabel, clock } from '@/stores/usage'
 import { useGuided, useWords, cap } from '@/lib/guided'
 import { workspaceLabel } from '@/lib/labels'
+import { elapsed, useJobs } from '@/lib/jobs'
+import { GUIDED_JOB_KINDS, isLongJob } from '@shared/types'
 import { MaestroView } from './MaestroView'
 import { HomeView } from '../views/HomeView'
 import { GettingStarted } from '../onboarding/GettingStarted'
@@ -82,6 +84,8 @@ function Brief(): React.JSX.Element | null {
   const incidents = onCall?.incidents ?? []
   const usage = useUsage((s) => s.snapshot)
   const openSettings = useApp((s) => s.openSettings)
+  // Running (feedback #65): the brief only speaks up when something has run for unusually long.
+  const { jobs } = useJobs(10000)
   const [open, setOpen] = useState(() => {
     try {
       return localStorage.getItem(BRIEF_KEY) !== '0'
@@ -150,6 +154,22 @@ function Brief(): React.JSX.Element | null {
       text: guided ? `Maestro has used ${pct}% of its limit for now.${resets}` : `${fullest.account} has used ${pct}% of its ${windowLabel(fullest.type)} limit.${resets}`,
       action: guided ? 'Sign-in settings' : 'See usage',
       run: () => openSettings({ scope: 'app', page: guided ? 'accounts' : 'usage' })
+    })
+  }
+  const running = jobs.filter((j) => j.state === 'running' && (!guided || GUIDED_JOB_KINDS.includes(j.kind)))
+  const longest = running.filter((j) => isLongJob(j)).sort((a, b) => (a.startedAt ?? '').localeCompare(b.startedAt ?? ''))[0]
+  if (longest) {
+    const n = running.length
+    const verb = guided ? 'working' : 'running'
+    // Guided words: the task's label, never a PR number or a workspace slug.
+    const who = guided ? (longest.workspaceId ? cap(nameOf(longest.workspaceId)) : longest.kind === 'review' ? 'A review' : longest.title) : longest.title
+    rows.push({
+      key: 'running',
+      tone: 'attn',
+      pill: guided ? 'Working' : 'Running',
+      text: `${n === 1 ? `1 thing ${verb}` : `${n} things ${verb}`}; ${who} has been ${verb} for ${elapsed(longest.startedAt)}, longer than usual.`,
+      action: 'Open',
+      run: () => setView('running')
     })
   }
   if (rows.length === 0) return null
