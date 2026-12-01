@@ -1037,6 +1037,13 @@ export interface Job {
   rss?: number
   stoppable: boolean
 }
+/** A job of these kinds still running after this long is "unusually long": the brief says so and a desktop notification goes out once. */
+export const LONG_JOB_MS = 20 * 60_000
+export const LONG_JOB_KINDS: Job['kind'][] = ['agent-turn', 'agent-task', 'agent-run', 'review', 'triage', 'fix-pr']
+/** The Running rows the guided lens shows: the person's own tasks and Maestro, never scripts, tools or terminals. */
+export const GUIDED_JOB_KINDS: Job['kind'][] = ['agent-turn', 'queued', 'maestro', 'review']
+/** Running longer than LONG_JOB_MS, of a kind where that is worth a look. */
+export const isLongJob = (j: Job, now = Date.now()): boolean => j.state === 'running' && LONG_JOB_KINDS.includes(j.kind) && !!j.startedAt && now - new Date(j.startedAt).getTime() >= LONG_JOB_MS
 
 export interface ResourceSnapshot {
   at: string

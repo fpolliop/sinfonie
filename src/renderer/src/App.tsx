@@ -89,6 +89,7 @@ export default function App(): React.JSX.Element {
   useEffect(() => api.on('ui:openSettings', (t) => openSettings(t as Parameters<typeof openSettings>[0])), [openSettings])
   useEffect(() => api.on('ui:openOnboarding', ({ kind }) => setOnboarding(kind)), [setOnboarding])
   useEffect(() => api.on('ui:openWorkspace', ({ workspaceId }) => useApp.getState().select(workspaceId)), [])
+  useEffect(() => api.on('ui:openRunning', () => useApp.getState().setView('running')), [])
   useEffect(() => api.on('ui:openLink', ({ href }) => openSinfonieLink(href)), [])
   useEffect(
     () =>

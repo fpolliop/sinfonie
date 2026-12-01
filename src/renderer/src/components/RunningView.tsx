@@ -6,7 +6,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { Activity, Bot, CalendarClock, Clock, FileCode, GitPullRequest, Hourglass, MessageSquare, Siren, Square, SquareTerminal, TerminalSquare, Wand2, Workflow } from 'lucide-react'
-import type { Job } from '@shared/types'
+import { GUIDED_JOB_KINDS, type Job } from '@shared/types'
 import { api } from '@/lib/api'
 import { friendlyError } from '@/lib/errors'
 import { elapsed, untilText, useJobs } from '@/lib/jobs'
@@ -33,8 +33,6 @@ const ICON: Record<Job['kind'], React.ReactNode> = {
   terminal: <TerminalSquare size={14} />
 }
 const STOP_LABEL: Partial<Record<Job['kind'], string>> = { queued: 'Remove', cli: 'Interrupt', review: 'Stop review', script: 'Stop script', terminal: 'Ctrl-C' }
-/** The guided lens shows the person's own work and Maestro, in plain words; no scripts, CLI or subagents. */
-const GUIDED_KINDS: Job['kind'][] = ['agent-turn', 'queued', 'maestro', 'review']
 
 const size = (b: number): string => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1024 ** 2))} MB`)
 /** A row holding this much is worth a look: the same 3 GB the governor stops a runaway command at. */
@@ -54,7 +52,7 @@ export function RunningView(): React.JSX.Element {
     return () => window.clearInterval(t)
   }, [])
 
-  const jobs = useMemo(() => (guided ? all.filter((j) => GUIDED_KINDS.includes(j.kind)) : all), [all, guided])
+  const jobs = useMemo(() => (guided ? all.filter((j) => GUIDED_JOB_KINDS.includes(j.kind)) : all), [all, guided])
   const running = jobs.filter((j) => j.state === 'running').sort((a, b) => (a.startedAt ?? '').localeCompare(b.startedAt ?? ''))
   const waiting = jobs.filter((j) => j.state === 'queued')
   const scheduled = jobs.filter((j) => j.state === 'scheduled').sort((a, b) => (a.nextAt ?? '').localeCompare(b.nextAt ?? ''))

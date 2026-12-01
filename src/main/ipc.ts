@@ -100,7 +100,10 @@ function handle<C extends keyof SinfonieInvoke>(
   ipcMain.handle(channel, (_e, ...args) => fn(...(args as Parameters<SinfonieInvoke[C]>)))
 }
 
-const emitScript = (e: Parameters<typeof send<'script:output'>>[1]): void => send('script:output', e)
+const emitScript = (e: Parameters<typeof send<'script:output'>>[1]): void => {
+  send('script:output', e)
+  jobs.scriptFailed(e)
+}
 const emitAgent = (e: Parameters<typeof send<'agent:event'>>[1]): void => {
   recordEvent(e)
   send('agent:event', e)
@@ -1091,7 +1094,7 @@ export function registerIpc(): void {
     addRepoAt, setCostMode: (scope, mode) => applyCostMode(scope, mode), openSettings: (t) => send('ui:openSettings', t), sendToWorkspace: (id, text) => {
       // Rules bind Maestro: sendMessage throws the spend limit, so Maestro is told instead of reporting it as sent.
       return sendMessage(id, text)
-    }, openView: (viewId, workspaceId) => send('ui:openView', { viewId, workspaceId }), openWorkspace: (id) => send('ui:openWorkspace', { workspaceId: id }) })
+    }, openView: (viewId, workspaceId) => send('ui:openView', { viewId, workspaceId }), openWorkspace: (id) => send('ui:openWorkspace', { workspaceId: id }), listJobs: () => jobs.list(), stopJob: (id) => jobs.stop(id) })
   // ---- generated views ----
   handle('views:save', (input, scope) => viewStore.save(input, scope, 'user'))
   handle('views:undo', (id) => viewStore.undo(id))

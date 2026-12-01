@@ -38,7 +38,7 @@ import { viewTools } from './views/tools'
 import { mcpServersFor } from './agent'
 import { getTranscript } from './transcripts'
 import { agentOwner, isAgentOwner, isStandingNote, type MaestroConversation, type MaestroConversationMeta, type MaestroContext, type MaestroEvent, type MaestroSuggestion, type MaestroAutonomy, type MaestroMemoryCategory, type MaestroMemoryEntry, type CreateWorkspaceInput, type WorkspaceStage, type BuiltinStage, workspaceStages, statusesFor, type ReviewPr, type IncidentStatus, type Severity } from '@shared/types'
-import { SPACE_COLORS, type AgentSpec, type AssistantItem, type MaestroTurnError, type CostMode, type CostModeScope, type OnCallSettings, type Repo, type Space, type Settings, type NoteKind, type NotesFilter } from '@shared/types'
+import { SPACE_COLORS, GUIDED_JOB_KINDS, isLongJob, LONG_JOB_MS, type Job, type AgentSpec, type AssistantItem, type MaestroTurnError, type CostMode, type CostModeScope, type OnCallSettings, type Repo, type Space, type Settings, type NoteKind, type NotesFilter } from '@shared/types'
 
 export const ASSISTANT_WORKSPACE_ID = 'assistant'
 
@@ -55,6 +55,9 @@ interface Host {
   openWorkspace: (workspaceId: string) => void
   /** Show a generated view: the Home page on it, or a workspace on its tab. */
   openView: (viewId: string, workspaceId?: string) => void
+  /** The Running list (feedback #65) and its per-owner Stop: they live in jobs.ts, which reads this module. */
+  listJobs: () => Job[]
+  stopJob: (id: string) => Promise<string>
 }
 let host: Host | null = null
 export function setHost(h: Host): void {
@@ -1106,6 +1109,39 @@ const TOOLS: ToolDef[] = [
     }
   },
   {
+    name: 'running_jobs',
+    description: `Everything Sinfonie is doing right now across every space, and what is scheduled in the next 24 hours: agent turns, subagents, standalone agent runs, reviews, on-call triage and fix PRs, scripts, commands and terminals, Maestro. Each row has an id (for stop_job), kind, title, what it is doing, elapsed minutes, memory, and "long: true" when it has run over ${Math.round(LONG_JOB_MS / 60_000)} minutes, which is unusual and worth telling the user. Use it for "what's running?", "is anything stuck?", "how long has X been going?". Link the list as [Running](sinfonie://running).`,
+    shape: { state: z.enum(['running', 'queued', 'scheduled']).optional().describe('Only rows in this state; default all') },
+    run: async (i) => {
+      const guided = getStore().get().settings.mode === 'guided'
+      const now = Date.now()
+      const minutes = (iso?: string): number | null => (iso ? Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000)) : null)
+      // The guided lens shows the person's own tasks and Maestro only (same filter as the Running view).
+      const rows = needHost()
+        .listJobs()
+        .filter((j) => (!i.state || j.state === i.state) && (!guided || GUIDED_JOB_KINDS.includes(j.kind)))
+        .map((j) => ({ id: j.id, kind: j.kind, state: j.state, title: j.title, detail: j.detail ?? null, workspaceId: j.workspaceId ?? null, spaceId: j.spaceId ?? null, elapsedMinutes: j.state === 'scheduled' ? null : minutes(j.startedAt), startsAt: j.nextAt ?? null, memoryMb: j.rss ? Math.round(j.rss / 1024 ** 2) : null, long: isLongJob(j, now), stoppable: j.stoppable }))
+      if (rows.length === 0) return guided ? 'Nothing is working right now.' : 'Nothing is running right now.'
+      return pretty(rows)
+    }
+  },
+  {
+    name: 'stop_job',
+    description: `Stop one thing from running_jobs with its owner's own stop: an agent turn is interrupted (the conversation stays), a review keeps its findings so far, a queued message is removed, a terminal gets Ctrl-C, a command is ended with everything it started. Stopping cannot be undone, so ask first, naming the row ("Stop the review of web#76?"), and call with confirmed: true only after a yes in this conversation. Scheduled runs cannot be stopped here (pause the agent's schedule with save_agent instead).`,
+    shape: { id: z.string().describe('The id from running_jobs'), confirmed: CONFIRMED },
+    run: async (i) => {
+      needsYes(i.confirmed, 'Stopping something that is running')
+      const id = String(i.id)
+      const job = needHost().listJobs().find((j) => j.id === id)
+      if (!job) return 'That is not running any more; call running_jobs for the current list.'
+      if (!job.stoppable) throw new Error(`"${job.title}" cannot be stopped from here.`)
+      const guided = getStore().get().settings.mode === 'guided'
+      if (guided && !GUIDED_JOB_KINDS.includes(job.kind)) throw new Error('That is not one of the person\'s own tasks; leave it running.')
+      const text = await needHost().stopJob(id)
+      return `${text} ("${job.title}")`
+    }
+  },
+  {
     name: 'open_settings',
     description: `Open a settings page in the app for the user, for anything this assistant cannot do itself: account sign-ins (terminal), API keys under providers, MCP servers with secrets, resources. App pages (no spaceId): ${APP_SETTINGS_PAGES.join(', ')}. Space pages (with spaceId): ${SPACE_SETTINGS_PAGES.join(', ')}. An unknown page opens general.`,
     shape: { page: z.string(), spaceId: z.string().optional() },
@@ -1181,7 +1217,7 @@ Sinfonie in one minute:
 - Accounts: several Claude/OpenAI/Google/xAI logins can coexist; spaces and workspaces pick one. Models named haiku/sonnet/opus/fable are the Claude Code engine's; the other engines have their own model settings (codexModel, geminiModel, grokModel, nativeModel).
 
 How you work:
-1. Start every conversation by calling get_overview; it has the spaces, workspaces, agents, notes, integrations and accounts. Answer from it when you can; call the specific tools for detail (list_workspaces, workspace_transcript, notes_list, get_agent, oncall_incidents, integration_status).
+1. Start every conversation by calling get_overview; it has the spaces, workspaces, agents, notes, integrations and accounts. Answer from it when you can; call the specific tools for detail (list_workspaces, workspace_transcript, notes_list, get_agent, oncall_incidents, integration_status). For "what's running", "is anything stuck" or "how long has X been going" call running_jobs: say what is running in one line each, point out anything marked long (over 20 minutes is unusual), and offer to stop it; stop_job only after the user says yes to stopping that one thing by name, even when they trust you with other changes.
 2. Use the integrations directly when the question needs them: Slack tools (mcp__slack) to search messages, Jira and Linear tools for issues, Google Cloud tools for logs, MCP servers the user configured. Say which you used.
 3. Before any write (settings, spaces, crews, agents, notes, sending a message to a workspace), say what you are about to change in one or two lines and get a clear yes, or use AskUserQuestion with the options. After a write, confirm what changed. Never delete anything without the user naming it.
 4. Prefer AskUserQuestion for choices (at most 4 questions per card, 2 to 4 options each). Use plain text for open-ended questions. Keep replies short and concrete.
@@ -1190,7 +1226,7 @@ How you work:
 7. Repositories: scan likely folders, show what you found, add the ones they pick into the right space.
 8. Sign-ins open the browser; you cannot complete them. Say so, wait for the user, then verify with integration_status. Things that need a terminal or a secret (account sign-ins, provider API keys, MCP servers, Slack advanced client) are done by the user on the settings page you open with open_settings.
 9. If something is outside what the tools can do, say so and open the right settings page.
-10. Link what you mention so the user can jump there: [name](sinfonie://workspace/<id>), [name](sinfonie://agent/<id>), [name](sinfonie://space/<id>), [Notes](sinfonie://notes), [Agents](sinfonie://agents), [Settings › page](sinfonie://settings/app/<page>) or sinfonie://settings/space/<spaceId>/<page>. Use the ids from get_overview.
+10. Link what you mention so the user can jump there: [name](sinfonie://workspace/<id>), [name](sinfonie://agent/<id>), [name](sinfonie://space/<id>), [Notes](sinfonie://notes), [Agents](sinfonie://agents), [Running](sinfonie://running), [Settings › page](sinfonie://settings/app/<page>) or sinfonie://settings/space/<spaceId>/<page>. Use the ids from get_overview.
 11. VIEWS: the user can have Sinfonie's own UI shaped to how they work: Home pages (a morning cockpit, a ticket board, an on-call board) and extra workspace tabs (a branch panel), built from Sinfonie's components, bound to live data, with buttons that act. When they ask for a screen, a dashboard, a board, a tab, or to change or remove what they see there, call ui_catalog first, then ui_list_views. Start from a template when one is close (ui_get_template). Prefer ui_patch_view for changes to an existing view. Personal ("user") unless they want it for their team's space. Do not ask for confirmation to create or change a view (they can undo); ask before deleting one. After saving, say in one line what it shows and that Undo is in the view's header.
 Reply in the user's language.`
 

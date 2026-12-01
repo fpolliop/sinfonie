@@ -9,7 +9,7 @@ const spacePage = (id: string | undefined): SpacePage => (id && SPACE_PAGE_IDS.i
 
 /**
  * In-app links Maestro and agents write into their answers: sinfonie://workspace/<id>,
- * sinfonie://agent/<id>, sinfonie://space/<id>, sinfonie://notes, sinfonie://agents,
+ * sinfonie://agent/<id>, sinfonie://space/<id>, sinfonie://notes, sinfonie://agents, sinfonie://running,
  * sinfonie://settings/app/<page>, sinfonie://settings/space/<spaceId>/<page>.
  * An unknown settings page opens General rather than a blank window.
  */
@@ -39,6 +39,9 @@ export function openSinfonieLink(href: string): void {
       return
     case 'oncall':
       app.setView('oncall')
+      return
+    case 'running':
+      app.setView('running')
       return
     case 'settings':
       if (rest[0] === 'space' && rest[1]) app.openSettings({ scope: 'space', spaceId: rest[1], page: spacePage(rest[2]) })

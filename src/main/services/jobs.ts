@@ -3,6 +3,7 @@
  * scheduled next, read from the services that already track it, with Stop routed to each one's own
  * stop. Nothing here starts work; it only looks and stops.
  */
+import { BrowserWindow, Notification } from 'electron'
 import { getStore } from '../store'
 import * as agent from './agent'
 import * as cliSession from './cli-session'
@@ -15,10 +16,12 @@ import * as library from './agents'
 import * as scheduler from './crew/scheduler'
 import * as oncall from './oncall/service'
 import * as terminal from './terminal'
-import type { Job } from '@shared/types'
+import { isLongJob, LONG_JOB_MS, type Job, type ScriptOutputEvent } from '@shared/types'
 
 /** First time each running thing was seen, so a turn without its own start time still shows how long it has run. */
 const firstSeen = new Map<string, string>()
+/** Jobs already announced as running unusually long: one notification each, never a second. */
+const longNotified = new Set<string>()
 const DAY_MS = 24 * 60 * 60 * 1000
 
 function seen(id: string): string {
@@ -85,8 +88,54 @@ export function list(): Job[] {
   // Forget start times of things that are no longer running.
   const ids = new Set(out.map((j) => j.id))
   for (const id of firstSeen.keys()) if (!ids.has(id)) firstSeen.delete(id)
+  for (const id of longNotified) if (!ids.has(id)) longNotified.delete(id)
   void spaces
   return out
+}
+
+/** The running jobs that have gone on for unusually long (LONG_JOB_MS, agent work and reviews only), longest first. */
+export function longRunning(all = list(), now = Date.now()): Job[] {
+  return all.filter((j) => isLongJob(j, now)).sort((a, b) => (a.startedAt ?? '').localeCompare(b.startedAt ?? ''))
+}
+
+// ---------- desktop notifications (the same opt-in setting as a finished turn and merge watch) ----------
+function desktopNotify(title: string, body: string, onClick: (win: BrowserWindow) => void): void {
+  if (!getStore().get().settings.desktopNotifications || !Notification.isSupported()) return
+  const n = new Notification({ title: title.slice(0, 120), body: body.slice(0, 180) })
+  n.on('click', () => {
+    const win = BrowserWindow.getAllWindows()[0]
+    if (!win) return
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+    onClick(win)
+  })
+  n.show()
+}
+
+/** Say once, per job, that it has run for unusually long; a click opens Running. Plain words in guided mode. */
+function announceLong(jobs: Job[]): void {
+  const guided = getStore().get().settings.mode === 'guided'
+  const minutes = Math.round(LONG_JOB_MS / 60_000)
+  for (const j of jobs) {
+    if (longNotified.has(j.id)) continue
+    longNotified.add(j.id)
+    if (guided && j.kind !== 'agent-turn' && j.kind !== 'review') continue
+    const verb = guided ? 'working' : 'running'
+    // Guided words: a review's title is owner/repo#N, which the person never sees.
+    const who = guided && j.kind === 'review' ? 'A review' : j.title
+    desktopNotify(`${who} has been ${verb} for ${minutes} minutes`, guided ? 'That is longer than usual. Open Working now to check on it or stop it.' : `${j.detail ?? 'Still running'}. Open Running to check on it or stop it.`, (win) => win.webContents.send('ui:openRunning', {}))
+  }
+}
+
+/** A setup, run or archive script ended with a non-zero exit code (not stopped by hand: that exits by signal, with no code). */
+export function scriptFailed(e: ScriptOutputEvent): void {
+  if (!e.done || typeof e.exitCode !== 'number' || e.exitCode === 0) return
+  const ws = getStore().get().workspaces.find((w) => w.id === e.workspaceId)
+  if (!ws) return
+  const guided = getStore().get().settings.mode === 'guided'
+  const what = e.kind === 'setup' ? 'setup' : e.kind === 'run' ? (guided ? 'preview' : 'run script') : guided ? 'clean-up' : 'archive script'
+  desktopNotify(guided ? `${ws.name}: something went wrong` : `${ws.name}: the ${what} failed`, guided ? `The ${what} did not finish. Open the task to see what happened.` : `Exit code ${e.exitCode}. Open the workspace to see its output.`, (win) => win.webContents.send('ui:openWorkspace', { workspaceId: ws.id }))
 }
 
 /** Stop one job with its owner's own stop. Returns a short sentence of what happened. */
@@ -135,12 +184,12 @@ export async function stop(id: string): Promise<string> {
 }
 
 let timer: NodeJS.Timeout | null = null
-/** Observe every few seconds, so elapsed times are right even before anyone opens Running. */
+/** Observe every few seconds, so elapsed times are right even before anyone opens Running, and notice jobs running unusually long. */
 export function start(): void {
   if (timer) return
   timer = setInterval(() => {
     try {
-      list()
+      announceLong(longRunning())
     } catch {
       /* a service mid-shutdown must not break the timer */
     }
