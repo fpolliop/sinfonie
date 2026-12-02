@@ -127,6 +127,14 @@ export function spentSince(spaceId: string, sinceMs: number): number {
   return n
 }
 
+/** Estimated spend of one workspace since a moment: what one Keep it mergeable round cost, for its trail. */
+export function spentByWorkspaceSince(workspaceId: string, sinceMs: number): number {
+  load()
+  let n = 0
+  for (const t of turns) if (t.workspaceId === workspaceId && new Date(t.at).getTime() >= sinceMs) n += t.costUsd
+  return n
+}
+
 // ---------- limits ----------
 
 export function recordLimit(accountId: string, info: { rateLimitType?: LimitType; utilization?: number; status: UsageLimit['status']; resetsAt?: number }): void {

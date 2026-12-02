@@ -87,7 +87,8 @@ export function MissionControl(): React.JSX.Element {
   const prompted = new Set(needs.map((r) => r.ws.id))
   // Keep it mergeable (feedback #50): proposals wait on the person like prompts do, in every space.
   for (const ws of live) {
-    const proposals = ws.mergeWatch?.proposals ?? []
+    // A card Act mode is working on waits on the agent, not the person.
+    const proposals = (ws.mergeWatch?.proposals ?? []).filter((p) => !p.acting)
     if (proposals.length && !prompted.has(ws.id)) {
       needs.push({ key: `m:${ws.id}`, kind: 'mergeable', ws, proposals })
       prompted.add(ws.id)

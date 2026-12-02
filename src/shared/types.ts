@@ -544,6 +544,13 @@ export interface TeamRules {
    * organisation sync and lifts the spend limit for that person for the rest of their local day in which it was given.
    */
   spendAllowances?: { userId: string; login?: string; grantedAt: string }[]
+  /** Keep it mergeable may only propose in this space: no workspace here pushes or replies on GitHub on its own. */
+  mergeAutonomy?: 'propose'
+  /**
+   * Keep it mergeable merges a watched pull request once it is approved, green and GitHub reports it clean, with the
+   * repository's own merge method. Off unless an admin turns it on. Never bypasses branch protection.
+   */
+  autoMerge?: boolean
 }
 
 /** The tech lead's setup for guided-mode members of a space. Travels with the shared definition. */
@@ -739,10 +746,37 @@ export interface MergeWatch {
   checkedAt?: string
   lastError?: string
   /** What was true at the last look, per repository, so only changes become proposals. */
-  seen?: Record<string, { pr: number; failing: string[]; threads: string[]; conflict: boolean; ready: boolean; behind?: boolean }>
+  seen?: Record<string, { pr: number; failing: string[]; threads: string[]; conflict: boolean; ready: boolean; behind?: boolean; /** The PR head auto-merge was last tried on, so a refusal is not retried every few minutes. */ autoMergeTried?: string }>
   proposals?: MergeProposal[]
   /** How the branch takes in its base: a merge commit (default, never needs a force-push) or a local rebase. */
   style?: 'merge' | 'rebase'
+  /**
+   * Phase 3. Propose (default): every fix waits for a click. Act: the same actions run on their own, within the
+   * limits (MERGE_ACT_LIMITS), and what left the Mac is listed in the trail. Guided mode and a team rule
+   * (TeamRules.mergeAutonomy) keep a workspace on Propose whatever this says.
+   */
+  autonomy?: MergeAutonomy
+  /** Act rounds started on the person's local day, for the rounds-per-day limit. */
+  rounds?: { day: string; count: number }
+  /** Act rounds spent on the same failure (a check name, a thread id, "conflict"), per PR; two rounds and it stops. */
+  attempts?: Record<string, number>
+  /** What Sinfonie did on its own on these pull requests, newest last; capped. */
+  trail?: MergeTrailEntry[]
+}
+export type MergeAutonomy = 'propose' | 'act'
+/** Act mode's limits (the plan's Guardrails): rounds per day per workspace, and the per-round tool cap Budget mode uses. */
+export const MERGE_ACT_LIMITS = { roundsPerDay: 3, sameFailureRounds: 2 } as const
+/** One line of the trail: what Act mode or auto-merge did, in expert words (the guided lens maps the kind). */
+export interface MergeTrailEntry {
+  id: string
+  at: string
+  repoId: string
+  repoName: string
+  pr: number
+  prUrl: string
+  kind: 'ci' | 'review' | 'conflict' | 'behind' | 'merged' | 'stopped'
+  text: string
+  costUsd?: number
 }
 export interface MergeProposal {
   id: string
@@ -758,10 +792,20 @@ export interface MergeProposal {
   createdAt: string
   /** The PR's base branch, for updating or merging it in. */
   baseRefName?: string
+  /** Who opened the pull request (GitHub login): Act mode and auto-merge only touch the person's own. */
+  author?: string
+  /** What this is about, for the same-failure limit: check names (ci), thread ids (review). */
+  subjects?: string[]
+  /** The unresolved threads a review proposal covers, so Act mode can reply on them by id. */
+  threads?: { id: string; url: string }[]
   /** A merge or rebase of the base that stopped on conflicts in the worktree, waiting for the agent or an abort. */
   inProgress?: { op: 'merge' | 'rebase'; files: string[]; startedAt: string; /** HEAD before it started: back there means it was aborted. */ head?: string }
   /** The merge Sinfonie started was finished in the worktree; the pull request updates when the person pushes. */
   resolvedLocally?: boolean
+  /** Act mode is on this one now: the agent's round, then the push and replies. No buttons until it is done. */
+  acting?: { startedAt: string }
+  /** Act mode left this one for the person, and why (a limit, a rule, not their PR). */
+  heldBack?: string
 }
 
 /** What happened when Sinfonie brought a PR's base branch into its worktree or updated it on GitHub. */

@@ -608,6 +608,8 @@ export interface SinfonieInvoke {
   /** Undo the merge or rebase Sinfonie started for this proposal. */
   'mergeWatch:abort': (workspaceId: string, proposalId: string) => Workspace
   'mergeWatch:setStyle': (workspaceId: string, style: 'merge' | 'rebase') => Workspace
+  /** Phase 3: Propose (every fix waits for a click) or Act (pushes and replies on its own, within limits). */
+  'mergeWatch:setAutonomy': (workspaceId: string, autonomy: import('./types').MergeAutonomy) => Workspace
   // ---- running (everything Sinfonie is doing now, feedback #65) ----
   'jobs:list': () => Job[]
   /** Stop one job with its owner's own stop; returns what happened, in a sentence. */

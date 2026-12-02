@@ -52,7 +52,7 @@ function rulesFor(spaceId?: string): TeamRules {
   return spaceOf(spaceId)?.rules ?? {}
 }
 function hasRules(r: TeamRules): boolean {
-  return Boolean(r.builderReadOnly?.length || r.protectedPaths?.length || r.requireReview || r.dailySpendUsd)
+  return Boolean(r.builderReadOnly?.length || r.protectedPaths?.length || r.requireReview || r.dailySpendUsd || r.mergeAutonomy || r.autoMerge)
 }
 
 /**
@@ -457,6 +457,8 @@ function clean(r: TeamRules): TeamRules {
     protectedPaths: list(r.protectedPaths),
     requireReview: r.requireReview || undefined,
     dailySpendUsd: r.dailySpendUsd && r.dailySpendUsd > 0 ? Math.round(r.dailySpendUsd * 100) / 100 : undefined,
+    mergeAutonomy: r.mergeAutonomy === 'propose' ? 'propose' : undefined,
+    autoMerge: r.autoMerge || undefined,
     reviewedAt: r.reviewedAt,
     // An allowance is for one local day; after two days it can no longer apply anywhere, so it is dropped.
     spendAllowances: (() => {
@@ -563,6 +565,8 @@ export function maestroPrompt(): string {
     if (r.protectedPaths?.length) parts.push(`no agent writes ${r.protectedPaths.join(', ')}`)
     if (r.requireReview) parts.push('a review is required before done or a PR from a builder')
     if (r.dailySpendUsd) parts.push(`daily spend limit $${r.dailySpendUsd} per person`)
+    if (r.mergeAutonomy === 'propose') parts.push('Keep it mergeable only proposes (no workspace pushes or replies on GitHub on its own)')
+    if (r.autoMerge) parts.push('Keep it mergeable merges watched pull requests once approved, green and clean on GitHub')
     lines.push(`- ${s.name}: ${parts.join('; ')}.`)
   }
   return lines.join('\n')

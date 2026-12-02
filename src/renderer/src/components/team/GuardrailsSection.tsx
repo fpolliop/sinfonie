@@ -31,9 +31,11 @@ export function GuardrailsSection({ space, admin, org, onOpenApps }: { space: Sp
   const keys = useAppKeys(space.id)
   const spend = useSpend(space)
   const rules = space.rules ?? {}
-  const saved = { paths: (rules.protectedPaths ?? []).join('\n'), review: Boolean(rules.requireReview), spend: rules.dailySpendUsd ? String(rules.dailySpendUsd) : '', reviewers: (space.guided?.reviewers ?? []).join(', ') }
+  const saved = { paths: (rules.protectedPaths ?? []).join('\n'), review: Boolean(rules.requireReview), spend: rules.dailySpendUsd ? String(rules.dailySpendUsd) : '', reviewers: (space.guided?.reviewers ?? []).join(', '), proposeOnly: rules.mergeAutonomy === 'propose', autoMerge: Boolean(rules.autoMerge) }
   const [paths, setPaths] = useState(saved.paths)
   const [requireReview, setRequireReview] = useState(saved.review)
+  const [proposeOnly, setProposeOnly] = useState(saved.proposeOnly)
+  const [autoMerge, setAutoMerge] = useState(saved.autoMerge)
   const [spendText, setSpendText] = useState(saved.spend)
   const [reviewers, setReviewers] = useState(saved.reviewers)
   const [busy, setBusy] = useState(false)
@@ -45,7 +47,7 @@ export function GuardrailsSection({ space, admin, org, onOpenApps }: { space: Sp
   const [allowing, setAllowing] = useState(false)
 
   const reviewerList = list(reviewers)
-  const dirty = paths.trim() !== saved.paths.trim() || requireReview !== saved.review || parseMoney(spendText) !== (rules.dailySpendUsd || undefined) || reviewerList.join(',') !== list(saved.reviewers).join(',')
+  const dirty = paths.trim() !== saved.paths.trim() || requireReview !== saved.review || parseMoney(spendText) !== (rules.dailySpendUsd || undefined) || reviewerList.join(',') !== list(saved.reviewers).join(',') || proposeOnly !== saved.proposeOnly || autoMerge !== saved.autoMerge
   // A teammate's change arriving through the sync replaces the form, unless the admin is in the middle of editing.
   const dirtyRef = useRef(dirty)
   dirtyRef.current = dirty
@@ -55,8 +57,10 @@ export function GuardrailsSection({ space, admin, org, onOpenApps }: { space: Sp
     setRequireReview(saved.review)
     setSpendText(saved.spend)
     setReviewers(saved.reviewers)
+    setProposeOnly(saved.proposeOnly)
+    setAutoMerge(saved.autoMerge)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [saved.paths, saved.review, saved.spend, saved.reviewers])
+  }, [saved.paths, saved.review, saved.spend, saved.reviewers, saved.proposeOnly, saved.autoMerge])
 
   const apps = repos.filter((r) => r.spaceId === space.id)
   const canChange = apps.filter((r) => !isLookOnly(space, r, keys))
@@ -78,7 +82,7 @@ export function GuardrailsSection({ space, admin, org, onOpenApps }: { space: Sp
         }
         await api.invoke('spaces:update', space.id, { guided: { ...(space.guided ?? {}), reviewers: reviewerList } })
       }
-      await api.invoke('team:setRules', space.id, { ...rules, protectedPaths: paths.split('\n'), requireReview, dailySpendUsd: n })
+      await api.invoke('team:setRules', space.id, { ...rules, protectedPaths: paths.split('\n'), requireReview, dailySpendUsd: n, mergeAutonomy: proposeOnly ? 'propose' : undefined, autoMerge })
       notify({ kind: 'success', text: space.orgSpace ? 'Guardrails saved and shared with the team. Agents follow them from their next step.' : 'Guardrails saved. Agents follow them from their next step.' })
     } catch (err) {
       setError(friendlyError(err))
@@ -184,6 +188,29 @@ export function GuardrailsSection({ space, admin, org, onOpenApps }: { space: Sp
         {requireReview && reviewerList.length === 0 && <p className="-mt-2 mb-2 text-[12px] text-warn">Builders can’t send anything for review until you add at least one reviewer.</p>}
       </div>
 
+      <SectionHeader>{guided ? 'Changes waiting for review' : 'Pull requests (Keep it mergeable)'}</SectionHeader>
+      <div className="flex flex-col gap-3">
+        <Toggle
+          checked={proposeOnly}
+          disabled={!admin}
+          onChange={setProposeOnly}
+          label={guided ? 'Every fix waits for a person' : 'Propose only: no Act mode in this team'}
+          hint={guided ? `Maestro prepares fixes for review comments and failing checks, but a person always sends them. Good for the ${t.space}s where mistakes are costly.` : 'Workspaces here cannot switch Keep it mergeable to Act: fixes, pushes and review replies always wait for a click. For production repositories.'}
+        />
+        <Toggle
+          checked={autoMerge}
+          disabled={!admin}
+          onChange={setAutoMerge}
+          label={guided ? 'Approved changes go live on their own' : 'Merge approved, green pull requests automatically'}
+          hint={
+            guided
+              ? 'Once a reviewer approves a change and every check passes, it goes live without anyone pressing Merge. Off unless you turn it on.'
+              : 'A watched pull request that GitHub reports clean (approved, every check passed, no unresolved threads, up to date with its base) is merged with the repository\u2019s own merge method, once per head commit. Branch protection is never bypassed; a repository that requires no review only counts for someone working alone. Off by default.'
+          }
+        />
+        {autoMerge && !requireReview && !guided && <p className="text-[12px] text-warn">Without "Require a review", a repository that asks for no approvals merges as soon as its checks pass, for anyone working alone in this {t.space}.</p>}
+      </div>
+
       <SectionHeader>Spend</SectionHeader>
       <Field label="Daily limit per person, in dollars" hint={`Leave empty for no limit. When someone reaches it, their new messages in this ${t.space} stop with a plain note until tomorrow (their local day), or until an admin allows more for them here.`}>
         <input className={inputCls + ' max-w-[160px]'} inputMode="decimal" value={spendText} disabled={!admin} onChange={(e) => setSpendText(e.target.value)} placeholder="25" />
@@ -236,6 +263,7 @@ export function GuardrailsSection({ space, admin, org, onOpenApps }: { space: Sp
             <li>The check reads what a helper is about to do, not what it means, so an unusual workaround can slip through. Keep reviews on for anything important.</li>
             <li>The rules for builders apply to people who build in guided mode.</li>
             <li>Spending is an estimate from each person’s own Mac. Some AI services don’t report their cost, so their use isn’t counted.</li>
+            <li>"Approved changes go live on their own" trusts GitHub’s own checks and protections; it never forces anything through.</li>
             <li>The spending limit is checked when a message is sent. Messages already waiting, scheduled runs and helpers that started before the limit was reached are not stopped.</li>
             <li>Rules are checked in each person’s app. Only admins can change them for the team, but someone who edits the settings on their own Mac can get around them.</li>
           </ul>
@@ -246,6 +274,7 @@ export function GuardrailsSection({ space, admin, org, onOpenApps }: { space: Sp
               <li>API-key models: checked inside their write, edit and shell tools.</li>
               <li>Codex, Gemini CLI and Grok Build: kept in an asking mode while these rules apply, and every request is checked. A protected file they change without asking is put back after the edit: tracked files from the last commit, new files moved to the Trash.</li>
               <li>Maestro has no file tools. It gets the rules in its instructions, cannot change them, cannot mark unreviewed work done, and cannot send a message past the spend limit.</li>
+              <li>Keep it mergeable: "Propose only" is checked in the main process before any Act round, so a workspace cannot push or reply on its own here. Auto-merge runs `gh pr merge` with the repository’s method, never `--admin`, only on the person’s own pull requests, and only when GitHub reports the PR clean; GitHub’s branch protection decides.</li>
             </ul>
             <div className="mt-3 font-medium text-text">Known limits</div>
             <ul className="mt-1 list-disc space-y-1 pl-5">

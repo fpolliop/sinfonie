@@ -72,14 +72,38 @@ Everything here leaves the Mac (pushes, comments, resolved threads), so the desi
    resolves only mechanical conflicts and asks (AskUserQuestion) about the rest. A worktree with uncommitted
    changes is refused (never stashed or discarded); *Abort* runs `git merge --abort` / `git rebase --abort`.
    Merge or rebase is a per-workspace choice next to the switch (default merge).
-3. **Act mode**: autonomy setting, limits, team-rule override, brief trail, notifications.
-4. **Auto-merge** (opt-in per space): merge when approved and green, respecting branch protection.
+3. **Act mode** (built 2026-12-01, `merge-act.ts`): a per-workspace *Propose fixes* / *Act within limits* choice
+   next to the switch (experts only; guided mode and the team rule below hold a workspace on Propose, and the main
+   process refuses Act when either applies). On Act, after every look the pending cards run themselves, one at a
+   time: a failing check or new review threads become a normal agent turn in the workspace (chat, Running, usage
+   ledger), with the Budget per-turn tool cap applied to the round; when the agent has committed and the worktree
+   is clean, Sinfonie pushes the branch and, for review threads, posts the agent's own per-thread note on each
+   thread signed "— via Sinfonie", resolving only the threads the agent marked RESOLVED (a reply always goes
+   up first). A branch behind its base is updated on GitHub; a conflicting one is merged in the worktree, the
+   agent finishes what git could not, and the finished merge is pushed. Limits: 3 rounds a day per workspace,
+   the same failure (check name, thread, conflict) gets 2 rounds, only the person's own PRs (`gh api user`),
+   never a force-push (a rebase style leaves the card to the person), and the prompt forbids CI config,
+   protected branches and dismissed reviews. Whatever Act mode could not take stays as a card with one line
+   saying why ("Left to you: …"). A trail of what left the Mac (push, replies, merge, what was left to the
+   person, with the round's estimated cost) sits under the cards and feeds Maestro's digest and suggestions;
+   notifications go through the existing desktop notification setting. Team → Guardrails: *Propose only*
+   (`rules.mergeAutonomy`) for production spaces.
+4. **Auto-merge** (built 2026-12-01, `merge-act.ts`): a team rule per space (`rules.autoMerge`, Guardrails),
+   default off. After each look, a watched PR that is open, not a draft, the person's own, `MERGEABLE`, reported
+   `CLEAN` by GitHub, with every check passed, no unresolved threads and an approving review (a repository that
+   requires no review counts only for someone working alone, the solo Publish rule) is merged with the
+   repository's own method (squash, else merge commit, else GitHub's rebase), once per head commit, never
+   `--admin`. A refusal (branch protection, permissions) is written to the trail and the Ready card says why.
+   Merged means Done only when every PR of the workspace is merged and nothing was added after.
 
-## Open questions
+## Open questions (resolved 2026-12-01)
 
-- Merge or rebase to resolve conflicts: follow the repo's history style, or a space setting?
-  Proposal: a space setting, defaulting to merge (no force-push).
-- Should replies on review threads be signed ("— via Sinfonie")? Proposal: yes, so reviewers know an
-  agent wrote them.
-- Does it also watch PRs opened outside Sinfonie from a workspace's branch? Proposal: yes, if the branch
-  belongs to a Sinfonie workspace.
+- Merge or rebase to resolve conflicts: a per-workspace choice next to the switch, defaulting to merge (phase 2).
+  Act mode only acts in merge style, because a rebase needs a force-push.
+- Replies on review threads are signed "— via Sinfonie" (`VIA_SINFONIE` in `merge-prompts.ts`), and only the
+  agent's own words are posted; a thread is resolved only after its reply went up and only when the agent said
+  the request is fully met.
+- PRs opened outside Sinfonie from a workspace's branch are watched: `gh pr view <branch>` finds the branch's
+  pull request whoever opened it. Act mode and auto-merge still touch only PRs authored by the gh login on this Mac.
+- Not built: a Maestro tool (`babysit_pr`) and a Home views action; the switch, autonomy and rules are set from
+  the PR pane and Team → Guardrails, and Maestro sees the trail in its digest.

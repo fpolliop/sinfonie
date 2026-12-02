@@ -1,7 +1,8 @@
 /**
  * What the workspace's agent is asked to do about a pull request: address review threads, fix failing
  * checks, resolve conflicts with the base branch. Shared by the PR pane's buttons and Keep it mergeable.
- * Every prompt ends with "Do not push": pushing and replying on GitHub stay the person's call.
+ * Every prompt ends with "Do not push": pushing and replying on GitHub stay the person's call, or Sinfonie's own
+ * step after the round in Act mode (merge-act.ts), never the agent's.
  */
 import type { PrCheck, PrInfo, ReviewThread, Workspace, WorkspaceRepo } from './types'
 
@@ -66,4 +67,48 @@ export function buildConflictResolvePrompt(repo: WorkspaceRepo, pr: Pick<PrInfo,
     ``,
     `Resolve them there. ${AMBIGUITY} Then ${finish}. Run the tests that cover the files you touched, and tell me per file what conflicted and how you resolved it. If you cannot finish, run \`${abort}\` so the branch is as it was, and tell me why. Do not push${op === 'rebase' ? ' (after a rebase the branch needs a force-push, which is my call)' : ''}.`
   ].join('\n')
+}
+
+/** The signature every review-thread reply Sinfonie posts carries, so reviewers know an agent wrote it. */
+export const VIA_SINFONIE = '\u2014 via Sinfonie'
+
+/**
+ * Act mode (phase 3): the same request, plus what happens after the round and the rules the agent must keep.
+ * Sinfonie pushes the commits and, for review threads, posts the agent's own words on each thread; the agent
+ * says per thread whether the reviewer's request is fully met, and only those get resolved.
+ */
+export function withActPostscript(prompt: string, kind: 'ci' | 'review' | 'conflict'): string {
+  const lines = [
+    prompt,
+    '',
+    'This round runs on its own (Keep it mergeable, Act mode). When you finish, Sinfonie pushes the commits you made to the pull request\u2019s branch; you still do not push. Never force-push, never change CI or workflow configuration, never touch the base or any protected branch, never dismiss a review. If you cannot do it safely, change nothing, commit nothing, and say why.'
+  ]
+  if (kind === 'review') {
+    lines.push(
+      '',
+      `Sinfonie will post your reply on each thread, signed "${VIA_SINFONIE}". End your answer with one line per thread, exactly in this form, nothing else on the line:`,
+      'THREAD <thread url> RESOLVED: <one sentence: what you changed>',
+      'THREAD <thread url> OPEN: <one sentence: what you did, or why it still needs the reviewer>',
+      'Say RESOLVED only when the reviewer\u2019s request is fully met by your change; a partial change, a disagreement or a question is OPEN. A thread without a line gets no reply and stays as it is.'
+    )
+  }
+  return lines.join('\n')
+}
+
+export interface ThreadVerdict {
+  url: string
+  resolved: boolean
+  text: string
+}
+/** The THREAD lines of an Act-mode review round, from the agent's final answer. */
+export function parseThreadVerdicts(answer: string): ThreadVerdict[] {
+  const out: ThreadVerdict[] = []
+  for (const raw of answer.split('\n')) {
+    const m = /^\s*THREAD\s+<?(\S+?)>?\s+(RESOLVED|OPEN)\s*:\s*(.+?)\s*$/i.exec(raw.replace(/^[-*]\s+/, ''))
+    if (!m) continue
+    const text = m[3].trim()
+    if (!text) continue
+    out.push({ url: m[1], resolved: m[2].toUpperCase() === 'RESOLVED', text })
+  }
+  return out
 }
