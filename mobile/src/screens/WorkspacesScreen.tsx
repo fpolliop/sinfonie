@@ -70,11 +70,11 @@ export function WorkspacesScreen(): React.JSX.Element {
     const rest = visible.filter((w) => !need.includes(w) && !running.includes(w))
     return [
       { title: 'Needs you', data: need },
-      { title: 'Running', data: running },
+      { title: 'Busy', data: running },
       { title: need.length || running.length ? 'Idle' : '', data: rest }
     ].filter((sec) => sec.data.length)
   }, [visible, grouped, needsYou])
-  const title = space ?? (filter === 'needs' ? 'Needs you' : filter === 'running' ? 'Running' : 'Workspaces')
+  const title = space ?? (filter === 'needs' ? 'Needs you' : filter === 'running' ? 'Busy' : 'Workspaces')
 
   const refresh = useCallback(() => {
     setRefreshing(true)

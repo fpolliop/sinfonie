@@ -78,7 +78,7 @@ export function DrawerContent(props: DrawerContentComponentProps): React.JSX.Ele
         <Text style={s.section}>Workspaces</Text>
         <Item icon="albums-outline" label="All workspaces" count={workspaces.length} active={onWorkspaces && !params.filter && !params.space} onPress={() => go('Workspaces', { filter: undefined, space: undefined })} />
         <Item icon="hand-left-outline" label="Needs you" count={needCount} active={onWorkspaces && params.filter === 'needs'} onPress={() => go('Workspaces', { filter: 'needs', space: undefined })} />
-        <Item icon="flash-outline" label="Running" count={running} active={onWorkspaces && params.filter === 'running'} onPress={() => go('Workspaces', { filter: 'running', space: undefined })} />
+        <Item icon="flash-outline" label="Busy" count={running} active={onWorkspaces && params.filter === 'running'} onPress={() => go('Workspaces', { filter: 'running', space: undefined })} />
         {spaces.length > 0 && <Text style={s.section}>Spaces</Text>}
         {spaces.map((sp) => (
           <Item key={sp.name} label={sp.name} color={sp.color} count={workspaces.filter((w) => w.space?.name === sp.name).length} active={onWorkspaces && params.space === sp.name} onPress={() => go('Workspaces', { filter: undefined, space: sp.name })} />
