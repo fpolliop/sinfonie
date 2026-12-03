@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { AppState, Platform } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
 import * as Device from 'expo-device'
-import { derive, seal, unseal, wsUrl, type ChatItem, type FromPhone, type IncidentStatus, type Pairing, type RemoteIncident, type RemotePrompt, type RemoteReviewPr, type RemoteSpace, type RemoteWorkspace, type Severity, type ToPhone } from './protocol'
+import { derive, seal, unseal, wsUrl, type ChatItem, type FromPhone, type IncidentStatus, type Pairing, type RemoteIncident, type RemoteJob, type RemotePrompt, type RemoteReviewPr, type RemoteSpace, type RemoteWorkspace, type Severity, type ToPhone } from './protocol'
 
 export interface State {
   pairing: Pairing | null
@@ -25,15 +25,23 @@ export interface State {
   /** Short replies the Mac suggested for a chat's last message; hidden once that message is no longer the last. */
   suggestions: Record<string, { itemId: string; replies: string[] }>
   lastError: string | null
+  /** A short sentence from the Mac about something it just did for us (a stop), shown once. */
+  lastNotice: string | null
   /** Set when the Mac confirms a device-started conversation; the New screen navigates to it, then clears it. */
   created: string | null
   reviews: RemoteReviewPr[]
   onCall: RemoteIncident[]
   /** Whether the desktop's on-call watcher is polling. */
   onCallRunning: boolean
+  /** Everything the Mac is doing (Running), pushed whenever it changes. */
+  running: RemoteJob[]
+  /** The Mac is in guided mode: the Running list came filtered to the person's own tasks, and it speaks plainly. */
+  runningGuided: boolean
+  /** The Mac has answered at least one Running request this connection. */
+  runningLoaded: boolean
 }
 let state: State = { pairing: null, connected: false, host: '', workspaces: [], spaces: [], prompts: [], transcripts: {}, transcriptHasMore: {}, loadingHistory: {}, busy: {},
-  suggestions: {}, lastError: null, created: null, reviews: [], onCall: [], onCallRunning: false }
+  suggestions: {}, lastError: null, lastNotice: null, created: null, reviews: [], onCall: [], onCallRunning: false, running: [], runningGuided: false, runningLoaded: false }
 const listeners = new Set<(s: State) => void>()
 function set(patch: Partial<State> | ((s: State) => Partial<State>)): void {
   state = { ...state, ...(typeof patch === 'function' ? patch(state) : patch) }
@@ -118,7 +126,7 @@ export async function savePairing(k: string, relay: string): Promise<Pairing> {
 export async function unpair(): Promise<void> {
   await SecureStore.deleteItemAsync(KEY)
   disconnect()
-  set({ pairing: null, workspaces: [], spaces: [], prompts: [], transcripts: {}, transcriptHasMore: {}, loadingHistory: {}, busy: {}, suggestions: {}, host: '', created: null, reviews: [], onCall: [], onCallRunning: false })
+  set({ pairing: null, workspaces: [], spaces: [], prompts: [], transcripts: {}, transcriptHasMore: {}, loadingHistory: {}, busy: {}, suggestions: {}, host: '', created: null, reviews: [], onCall: [], onCallRunning: false, running: [], runningGuided: false, runningLoaded: false, lastNotice: null })
 }
 
 // ---- device identity (so the Mac can list and name paired devices) ----
@@ -165,6 +173,8 @@ export function connect(): void {
     backoff = 1000
     set({ connected: true, lastError: null })
     send({ type: 'sync' })
+    // Running is asked for on every connection: the drawer shows its count, and the Mac pushes changes from here on.
+    send({ type: 'running' })
     void sendDeviceInfo()
     for (const id of subscribed) send({ type: 'subscribe', workspaceId: id })
     heartbeat = setInterval(() => {
@@ -261,6 +271,7 @@ AppState.addEventListener('change', (s) => {
     if (!ws) connect()
     else {
       send({ type: 'sync' })
+      send({ type: 'running' })
       void sendDeviceInfo()
     }
   }
@@ -287,6 +298,12 @@ function handle(msg: ToPhone): void {
       break
     case 'oncall':
       set({ onCall: msg.items, onCallRunning: msg.running })
+      break
+    case 'running':
+      set({ running: msg.items, runningGuided: msg.guided, runningLoaded: true })
+      break
+    case 'notice':
+      set({ lastNotice: msg.message })
       break
     case 'prompts':
       set({ prompts: msg.items })
@@ -356,6 +373,19 @@ export function refreshReviews(): void {
 }
 export function refreshOnCall(): void {
   send({ type: 'oncall' })
+}
+export function refreshRunning(): void {
+  send({ type: 'running' })
+}
+/** Stop one Running row with its owner's own stop on the Mac; the Mac answers with a `notice` sentence and a fresh list. */
+export function stopJob(id: string): void {
+  send({ type: 'running:stop', id })
+}
+export function clearNotice(): void {
+  if (state.lastNotice !== null) set({ lastNotice: null })
+}
+export function clearError(): void {
+  if (state.lastError !== null) set({ lastError: null })
 }
 export function oncallSetStatus(id: string, status: IncidentStatus): void {
   send({ type: 'oncall:setStatus', id, status })

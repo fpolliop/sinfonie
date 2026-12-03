@@ -104,11 +104,13 @@ function handle<C extends keyof SinfonieInvoke>(
 const emitScript = (e: Parameters<typeof send<'script:output'>>[1]): void => {
   send('script:output', e)
   jobs.scriptFailed(e)
+  if (e.done) jobs.touch()
 }
 const emitAgent = (e: Parameters<typeof send<'agent:event'>>[1]): void => {
   recordEvent(e)
   send('agent:event', e)
   remote.onAgentEvent(e)
+  if (e.type === 'status') jobs.touch()
   replySuggestions.onAgentEvent(e, (s) => {
     send('agent:suggestions', s)
     remote.onSuggestions(s)
@@ -942,7 +944,10 @@ export function registerIpc(): void {
     oncallSetStatus: (id, status) => void oncall.setStatus(id, status),
     oncallSetSeverity: (id, sev) => void oncall.setSeverity(id, sev),
     oncallApprove: (id, pid) => oncall.approve(id, pid),
-    oncallDismiss: (id, pid) => void oncall.dismissProposal(id, pid)
+    oncallDismiss: (id, pid) => void oncall.dismissProposal(id, pid),
+    // The Running list and its Stop (feedback #65): jobs.ts stays the one place that lists and stops.
+    running: () => jobs.list(),
+    stopJob: (id) => jobs.stop(id)
   })
   // ---- phone companion ----
   handle('remote:status', () => remote.status())
@@ -1023,6 +1028,7 @@ export function registerIpc(): void {
     (s) => {
       send('oncall:changed', s)
       remote.pushOnCall(s)
+      jobs.touch()
     },
     (incidentId) => send('ui:openOnCall', { incidentId })
   )
@@ -1077,7 +1083,10 @@ export function registerIpc(): void {
   handle('db:export', (spaceId, id, text, format) => db.exportResult(spaceId, id, text, format))
   handle('db:pickSqlite', () => db.pickSqliteFile())
   // ---- setup assistant ----
-  assistant.setEmitter((e) => send('maestro:event', e))
+  assistant.setEmitter((e) => {
+    send('maestro:event', e)
+    if (e.type === 'status') jobs.touch()
+  })
   assistant.setHost({
     createWorkspace: async (input) => {
       const ws = await workspaces.createWorkspace(input, emitScript)
@@ -1180,6 +1189,11 @@ export function registerIpc(): void {
   handle('resources:get', () => resources.current())
   handle('jobs:list', () => jobs.list())
   handle('jobs:stop', (id) => jobs.stop(id))
+  // One change event for the panel (fresher than its poll) and the phone (which does not poll at all).
+  jobs.onChanged((all) => {
+    send('jobs:changed', all)
+    remote.pushRunning(all)
+  })
   jobs.start()
   handle('api:discover', (id, force) => apiDiscover.discover(id, Boolean(force)))
   handle('designs:list', (id) => designs.list(id))
@@ -1243,7 +1257,18 @@ export function registerIpc(): void {
   handle('notes:all', () => notes.listAll().map((g) => ({ ...g, label: notes.ownerLabel(g.owner) })))
   handle('notes:summarize', (filter, question) => notes.summarize(filter, question))
   agentLib.setAgentsEmitter((list) => send('agents:changed', list))
-  runs.setRunEmitters((e) => send('agents:run', e), emitAgent, (agentId, list) => send('agents:runsChanged', { agentId, runs: list }), (id) => agent.isBusy(id))
+  runs.setRunEmitters(
+    (e) => {
+      send('agents:run', e)
+      if (e.type === 'done' || e.type === 'error') jobs.touch()
+    },
+    emitAgent,
+    (agentId, list) => {
+      send('agents:runsChanged', { agentId, runs: list })
+      jobs.touch()
+    },
+    (id) => agent.isBusy(id)
+  )
   agent.addBusySource((id) => runs.isBusy(id))
   handle('agents:runs', (agentId) => runs.runs(agentId))
   handle('agents:runNow', (agentId) => scheduler.runNow(agentId))

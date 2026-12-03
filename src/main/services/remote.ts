@@ -18,11 +18,11 @@ function hostname(): string {
 }
 import QRCode from 'qrcode'
 import { getStore } from '../store'
-import { anchorOf, statusesFor, workspaceStages } from '@shared/types'
+import { anchorOf, GUIDED_JOB_KINDS, isLongJob, statusesFor, workspaceStages } from '@shared/types'
 import { getTranscript } from './transcripts'
 import { cachedFor as cachedSuggestions } from './reply-suggestions'
 import * as agent from './agent'
-import type { AgentEvent, ChatItem, Incident, IncidentStatus, OnCallState, PermissionRequest, PermissionResponse, QuestionRequest, QuestionResponse, RemoteDevice, RemoteFromPhone, RemoteIncident, RemotePrompt, RemoteReviewPr, RemoteSettings, RemoteStatus, RemoteSpace, RemoteToPhone, RemoteWorkspace, ReplySuggestions, Severity } from '@shared/types'
+import type { AgentEvent, ChatItem, Incident, IncidentStatus, Job, OnCallState, PermissionRequest, PermissionResponse, QuestionRequest, QuestionResponse, RemoteDevice, RemoteFromPhone, RemoteIncident, RemoteJob, RemotePrompt, RemoteReviewPr, RemoteSettings, RemoteStatus, RemoteSpace, RemoteToPhone, RemoteWorkspace, ReplySuggestions, Severity } from '@shared/types'
 
 export const RELAY_URL = process.env.SINFONIE_RELAY_URL ?? 'https://relay.sinfonie.dev'
 const PHONE_URL = process.env.SINFONIE_PHONE_URL ?? 'https://sinfonie.dev/m/'
@@ -126,6 +126,7 @@ function disconnect(): void {
   ws = null
   connected = false
   phones = 0
+  runningWatched = false
   try {
     sock?.close(1000)
   } catch {
@@ -181,6 +182,8 @@ export function connect(): void {
         if (ctl.ctl === 'presence') {
           const before = phones
           phones = ctl.phones ?? 0
+          // The last phone left: nobody is watching Running until one asks again.
+          if (phones === 0) runningWatched = false
           if (phones > before) void pushAll()
           publish()
           updatePowerBlocker()
@@ -199,6 +202,7 @@ export function connect(): void {
     ws = null
     connected = false
     phones = 0
+    runningWatched = false
     if (heartbeat) clearInterval(heartbeat)
     heartbeat = null
     if (e.code === 4001 || e.code === 1008) lastError = 'The relay refused the pairing key.'
@@ -250,6 +254,8 @@ export function unpair(): RemoteStatus {
 
 // ---------- what phones see ----------
 const subscribed = new Set<string>()
+/** A phone asked for Running this connection: push the list whenever the registry changes, until every phone has left. */
+let runningWatched = false
 /** Workspaces opened on the Mac, so their phone notifications can be cleared even if the phone was offline. */
 const seenOnMac = new Map<string, number>()
 const pending = new Map<string, RemotePrompt>()
@@ -377,6 +383,41 @@ function incidentList(incidents: Incident[]): RemoteIncident[] {
 export function pushOnCall(s: OnCallState): void {
   void send({ type: 'oncall', items: incidentList(s.incidents), running: s.running })
 }
+/**
+ * Shape the Running list (feedback #65) for the phone. The guided lens gets the same rows the desktop panel shows
+ * it (GUIDED_JOB_KINDS) and the same plain words: a review's owner/repo#N title is something the person never sees.
+ */
+function jobList(all: Job[]): { items: RemoteJob[]; guided: boolean } {
+  const { spaces, workspaces, settings } = getStore().get()
+  const guided = settings.mode === 'guided'
+  const now = Date.now()
+  const items = (guided ? all.filter((j) => GUIDED_JOB_KINDS.includes(j.kind)) : all).map((j): RemoteJob => {
+    const sp = j.spaceId ? spaces.find((s) => s.id === j.spaceId) : undefined
+    const ws = j.workspaceId ? workspaces.find((w) => w.id === j.workspaceId) : undefined
+    return {
+      id: j.id,
+      kind: j.kind,
+      state: j.state,
+      title: guided && j.kind === 'review' ? 'A review' : j.title,
+      detail: j.detail,
+      workspaceId: j.workspaceId,
+      workspaceLabel: ws && ws.name !== j.title ? ws.name : undefined,
+      spaceId: j.spaceId,
+      space: sp ? { name: sp.name, color: sp.color } : undefined,
+      startedAt: j.startedAt,
+      nextAt: j.nextAt,
+      long: isLongJob(j, now),
+      memoryMb: j.rss ? Math.max(1, Math.round(j.rss / 1024 ** 2)) : undefined,
+      stoppable: j.stoppable
+    }
+  })
+  return { items, guided }
+}
+/** Live-push the Running list when the registry changes (called from the jobs listener), to phones that asked for it. */
+export function pushRunning(all: Job[]): void {
+  if (!runningWatched || phones === 0 || !pairingKey()) return
+  void send({ type: 'running', ...jobList(all) })
+}
 /** The workspace was opened on the Mac: tell the phone to clear its notifications (now, and on next sync). */
 export function markSeen(workspaceId: string): void {
   seenOnMac.set(workspaceId, Date.now())
@@ -424,6 +465,9 @@ interface Bridge {
   /** Send a drafted reply in its Slack thread. */
   oncallApprove: (id: string, proposalId: string) => Promise<unknown> | unknown
   oncallDismiss: (id: string, proposalId: string) => void
+  /** The Running list (feedback #65), and its per-owner Stop, which answers with a short sentence. */
+  running: () => Job[]
+  stopJob: (id: string) => Promise<string>
 }
 let bridge: Bridge | null = null
 export function setBridge(b: Bridge): void {
@@ -493,6 +537,13 @@ async function handle(msg: RemoteFromPhone): Promise<void> {
         break
       case 'oncall:dismissProposal':
         bridge.oncallDismiss(msg.id, msg.proposalId)
+        break
+      case 'running':
+        runningWatched = true
+        await send({ type: 'running', ...jobList(bridge.running()) })
+        break
+      case 'running:stop':
+        if (typeof msg.id === 'string' && msg.id) await send({ type: 'notice', message: await bridge.stopJob(msg.id) })
         break
       case 'permission':
         if (pending.has(msg.requestId)) bridge.permission({ requestId: msg.requestId, decision: msg.decision === 'allow' || msg.decision === 'always' ? msg.decision : 'deny', message: msg.decision === 'deny' ? 'Denied from the phone' : undefined })

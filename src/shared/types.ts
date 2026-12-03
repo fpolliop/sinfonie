@@ -1323,8 +1323,30 @@ export interface ReplySuggestions {
   replies: string[]
 }
 
+/** One Running row (feedback #65) shaped for the phone: no pids, memory in MB, the long flag already decided, guided words already applied. */
+export interface RemoteJob {
+  id: string
+  kind: Job['kind']
+  state: Job['state']
+  title: string
+  detail?: string
+  workspaceId?: string
+  /** The workspace's name, for a row whose title is not the workspace itself (a subagent, a command). */
+  workspaceLabel?: string
+  spaceId?: string
+  space?: { name: string; color: string }
+  startedAt?: string
+  nextAt?: string
+  /** Running longer than LONG_JOB_MS, of a kind where that is worth a look. */
+  long: boolean
+  memoryMb?: number
+  stoppable: boolean
+}
+
 export type RemoteToPhone =
   | { type: 'suggestions'; workspaceId: string; itemId: string; replies: string[] }
+  | { type: 'running'; items: RemoteJob[]; guided: boolean }
+  | { type: 'notice'; message: string }
   | { type: 'hello'; host: string; version: string }
   | { type: 'workspaces'; items: RemoteWorkspace[] }
   | { type: 'spaces'; items: RemoteSpace[] }
@@ -1356,6 +1378,8 @@ export type RemoteFromPhone =
   | { type: 'oncall:setSeverity'; id: string; severity: Severity }
   | { type: 'oncall:approve'; id: string; proposalId: string }
   | { type: 'oncall:dismissProposal'; id: string; proposalId: string }
+  | { type: 'running' }
+  | { type: 'running:stop'; id: string }
   | { type: 'permission'; requestId: string; decision: PermissionResponse['decision'] }
   | { type: 'question'; requestId: string; answers: Record<string, string>; response?: string }
 

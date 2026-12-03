@@ -16,16 +16,19 @@ export function useJobs(intervalMs = 3000): { jobs: Job[]; refresh: () => void }
         .catch(() => undefined)
     }
     // Always read once on open; after that, only poll while the window is visible, and catch up when it shows again.
+    // Main also pushes the list when it changes (jobs:changed), so a stop or a finished turn shows without waiting a tick.
     load()
     const t = window.setInterval(() => document.visibilityState === 'visible' && load(), intervalMs)
     const onVisible = (): void => {
       if (document.visibilityState === 'visible') load()
     }
     document.addEventListener('visibilitychange', onVisible)
+    const off = api.on('jobs:changed', (j) => alive && setJobs(j))
     return () => {
       alive = false
       window.clearInterval(t)
       document.removeEventListener('visibilitychange', onVisible)
+      off()
     }
   }, [intervalMs, nonce])
   return { jobs, refresh }

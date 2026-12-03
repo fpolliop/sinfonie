@@ -138,8 +138,63 @@ export function scriptFailed(e: ScriptOutputEvent): void {
   desktopNotify(guided ? `${ws.name}: something went wrong` : `${ws.name}: the ${what} failed`, guided ? `The ${what} did not finish. Open the task to see what happened.` : `Exit code ${e.exitCode}. Open the workspace to see its output.`, (win) => win.webContents.send('ui:openWorkspace', { workspaceId: ws.id }))
 }
 
+// ---------- change notifications (the phone's Running list is pushed, not polled) ----------
+type Listener = (jobs: Job[]) => void
+const listeners = new Set<Listener>()
+let emitTimer: NodeJS.Timeout | null = null
+let lastEmitAt = 0
+let lastPrint = ''
+/** At most one emit a second, however many services report in a burst. */
+const EMIT_MIN_MS = 1000
+
+/**
+ * The list is read from the services, not registered with us, so a change is noticed by comparing a cheap
+ * print of what matters: rows, states, details, and memory in coarse steps (so drift alone is not a change).
+ */
+function fingerprint(all: Job[]): string {
+  return all.map((j) => `${j.id}|${j.state}|${j.detail ?? ''}|${j.nextAt ?? ''}|${j.rss ? Math.round(j.rss / (64 * 1024 ** 2)) : 0}|${j.stoppable ? 1 : 0}`).join('\n')
+}
+function publish(all: Job[]): void {
+  lastEmitAt = Date.now()
+  lastPrint = fingerprint(all)
+  for (const fn of listeners) {
+    try {
+      fn(all)
+    } catch {
+      /* one listener must not silence the rest */
+    }
+  }
+}
+/** Something that owns a job reported a change (a turn started or ended, a script exited): emit soon, coalesced. */
+export function touch(): void {
+  if (listeners.size === 0 || emitTimer) return
+  emitTimer = setTimeout(
+    () => {
+      emitTimer = null
+      try {
+        publish(list())
+      } catch {
+        /* a service mid-shutdown */
+      }
+    },
+    Math.max(0, EMIT_MIN_MS - (Date.now() - lastEmitAt))
+  )
+}
+/** Hear about changes to the Running list; returns the unsubscribe. */
+export function onChanged(fn: Listener): () => void {
+  listeners.add(fn)
+  return () => {
+    listeners.delete(fn)
+  }
+}
+
 /** Stop one job with its owner's own stop. Returns a short sentence of what happened. */
 export async function stop(id: string): Promise<string> {
+  const text = await stopWithOwner(id)
+  touch()
+  return text
+}
+async function stopWithOwner(id: string): Promise<string> {
   const [kind, ...rest] = id.split(':')
   const a = rest[0] ?? ''
   switch (kind) {
@@ -184,12 +239,18 @@ export async function stop(id: string): Promise<string> {
 }
 
 let timer: NodeJS.Timeout | null = null
-/** Observe every few seconds, so elapsed times are right even before anyone opens Running, and notice jobs running unusually long. */
+/**
+ * Observe every few seconds, so elapsed times are right even before anyone opens Running, and notice jobs running
+ * unusually long. The same tick catches changes nobody reports (a command's memory, a terminal going idle) for
+ * the listeners, so there is no second poller.
+ */
 export function start(): void {
   if (timer) return
   timer = setInterval(() => {
     try {
-      announceLong(longRunning())
+      const all = list()
+      announceLong(longRunning(all))
+      if (listeners.size > 0 && !emitTimer && fingerprint(all) !== lastPrint) publish(all)
     } catch {
       /* a service mid-shutdown must not break the timer */
     }
