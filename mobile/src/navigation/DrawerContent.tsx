@@ -31,6 +31,8 @@ export function DrawerContent(props: DrawerContentComponentProps): React.JSX.Ele
   const workspaces = useStore((s) => s.workspaces)
   const prompts = useStore((s) => s.prompts)
   const onCall = useStore((s) => s.onCall)
+  const jobs = useStore((s) => s.running)
+  const guided = useStore((s) => s.runningGuided)
   const route = props.state.routes[props.state.index]
   const params = (route.params ?? {}) as { filter?: WorkspaceFilter; space?: string }
   const onWorkspaces = route.name === 'Workspaces'
@@ -40,6 +42,8 @@ export function DrawerContent(props: DrawerContentComponentProps): React.JSX.Ele
   const inboxCount = prompts.length + workspaces.filter((w) => w.awaitingReply && !needs.has(w.id)).length
   const running = workspaces.filter((w) => w.busy).length
   const onCallNeeds = onCall.filter((i) => (i.needsHuman || i.proposals.some((p) => p.status === 'proposed')) && i.status !== 'resolved' && i.status !== 'dismissed').length
+  // Everything the Mac is doing (feedback #65): the count is the rows running now, not the queued or scheduled ones.
+  const jobsRunning = jobs.filter((j) => j.state === 'running').length
   const go = (name: string, p?: object): void => {
     ;(props.navigation.navigate as unknown as (n: string, p?: object) => void)(name, p)
     props.navigation.closeDrawer()
@@ -70,6 +74,7 @@ export function DrawerContent(props: DrawerContentComponentProps): React.JSX.Ele
         <Item icon="notifications-outline" label="Inbox" count={inboxCount} active={route.name === 'Inbox'} onPress={() => go('Inbox')} />
         <Item icon="git-pull-request-outline" label="Reviews" active={route.name === 'Reviews'} onPress={() => go('Reviews')} />
         <Item icon="pulse-outline" label="On call" count={onCallNeeds} active={route.name === 'OnCall'} onPress={() => go('OnCall')} />
+        <Item icon="play-circle-outline" label={guided ? 'Working' : 'Running'} count={jobsRunning} active={route.name === 'Running'} onPress={() => go('Running')} />
         <Text style={s.section}>Workspaces</Text>
         <Item icon="albums-outline" label="All workspaces" count={workspaces.length} active={onWorkspaces && !params.filter && !params.space} onPress={() => go('Workspaces', { filter: undefined, space: undefined })} />
         <Item icon="hand-left-outline" label="Needs you" count={needCount} active={onWorkspaces && params.filter === 'needs'} onPress={() => go('Workspaces', { filter: 'needs', space: undefined })} />

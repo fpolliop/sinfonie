@@ -658,6 +658,8 @@ export interface SinfonieEvents {
   'resources:snapshot': ResourceSnapshot
   'browser:state': BrowserState
   'oncall:changed': OnCallState
+  /** The Running list changed (feedback #65), at most once a second. The panel still polls; this only makes it fresher. */
+  'jobs:changed': Job[]
   'usage:changed': UsageSnapshot
   /** The keep-awake blocker changed, so every button stays in sync. */
   'power:changed': boolean

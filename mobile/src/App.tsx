@@ -19,6 +19,7 @@ import { WorkspacesScreen } from './screens/WorkspacesScreen'
 import { InboxScreen } from './screens/InboxScreen'
 import { ReviewsScreen } from './screens/ReviewsScreen'
 import { OnCallScreen } from './screens/OnCallScreen'
+import { RunningScreen } from './screens/RunningScreen'
 import { IncidentScreen } from './screens/IncidentScreen'
 import { ChatScreen } from './screens/ChatScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
@@ -30,6 +31,7 @@ export type DrawerParams = {
   Inbox: undefined
   Reviews: undefined
   OnCall: undefined
+  Running: undefined
   Settings: undefined
 }
 export type RootStack = {
@@ -53,6 +55,7 @@ function Main(): React.JSX.Element {
       <Drawer.Screen name="Inbox" component={InboxScreen} />
       <Drawer.Screen name="Reviews" component={ReviewsScreen} />
       <Drawer.Screen name="OnCall" component={OnCallScreen} />
+      <Drawer.Screen name="Running" component={RunningScreen} />
       <Drawer.Screen name="Settings" component={SettingsScreen} />
     </Drawer.Navigator>
   )

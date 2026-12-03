@@ -1,6 +1,7 @@
 # Running: one place for everything Sinfonie is doing
 
-Feedback #65 ("View running jobs"), 2026-09-22. Status: plan, 2026-10-01; all four phases built, 2026-12-01.
+Feedback #65 ("View running jobs"), 2026-09-22. Status: plan, 2026-10-01; all four phases built, 2026-12-01; the
+phone companion's list with Stop, 2026-12-03.
 
 ## Problem
 
@@ -99,8 +100,21 @@ Historical runs and logs (Agents and Review keep theirs), CPU graphs, killing ar
   click opens Running. A setup, run or archive script that exits with a non-zero code notifies too, with a click
   opening the workspace; a script stopped by hand exits by signal and stays quiet. Guided mode gets the same
   notifications in plain words, and only for its own tasks and reviews.
-- Does the phone companion get the list? **Not yet.** The precondition in the proposal does not hold: there
-  is no `jobs:changed` event (the desktop polls `jobs:list` every few seconds), so the phone would need either
-  a push diff on the desktop side or its own polling, plus a new `ToPhone` message, a store case, a screen and
-  a drawer entry in the React Native app, and a Stop that routes back. That is a phone feature of its own, not
-  a cheap add-on; revisit when the phone's next round of work is planned.
+- Does the phone companion get the list? **Yes** (built 2026-12-03), on the on-call pattern. The phone sends
+  `{ type: 'running' }` when it connects (the drawer shows the count, so it asks for the list, not a screen) and
+  the Mac answers `{ type: 'running'; items: RemoteJob[]; guided }`, where `RemoteJob` is the phone-safe shape of a
+  `Job` (no pids; memory in MB; `long` already decided; the space's name and colour). From then on, while a phone
+  is connected, the Mac pushes a fresh list whenever the registry changes. The precondition that was missing is
+  now there: `jobs.ts` has `onChanged` and `touch()`, called where the services already report state (agent
+  status, Maestro status, scripts ending, runs, on-call), coalesced to one emit a second, and the existing 3 s
+  observer compares a cheap print of the list (ids, states, details, memory in 64 MB steps) so changes nobody
+  reports (a command's memory, a terminal going idle) are caught without a second poller. The desktop panel keeps
+  its poll and also applies the same `jobs:changed` event, so a stop shows at once. Stop on the phone sends
+  `{ type: 'running:stop'; id }`; the Mac routes it to `jobs.stop` and answers with its sentence as a
+  `{ type: 'notice' }` (success never travels on the error path), or an `error` when the owner refuses. The phone's
+  Running screen groups rows as the desktop does (Running, Waiting, Scheduled next, oldest first), shows elapsed
+  time, memory and the long badge, confirms before stopping (the phone's Alert pattern, saying what will happen),
+  shows no Stop on rows that are not stoppable, and opens the chat when a row has a workspace. Guided mode is
+  decided on the Mac: the list goes out filtered by `GUIDED_JOB_KINDS` with a review titled "A review", and the
+  phone says "Working" wherever the desktop does. The phone app is a separate build: these changes need a new
+  phone build to be seen; an older phone build keeps working, since it never asks for Running.

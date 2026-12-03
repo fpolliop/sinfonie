@@ -139,8 +139,30 @@ export interface RemoteIncident {
   messages: RemoteIncidentMessage[]
   notes: { at: string; role: string; text: string }[]
 }
+// ---- Running: everything the Mac is doing (feedback #65) ----
+export type JobKind = 'agent-turn' | 'cli' | 'agent-task' | 'queued' | 'agent-run' | 'scheduled' | 'review' | 'triage' | 'fix-pr' | 'script' | 'maestro' | 'command' | 'terminal'
+export type JobState = 'running' | 'queued' | 'scheduled'
+export interface RemoteJob {
+  id: string
+  kind: JobKind
+  state: JobState
+  title: string
+  detail?: string
+  workspaceId?: string
+  workspaceLabel?: string
+  spaceId?: string
+  space?: { name: string; color: string }
+  startedAt?: string
+  nextAt?: string
+  /** Running for unusually long (over 20 minutes), as the Mac decides it. */
+  long: boolean
+  memoryMb?: number
+  stoppable: boolean
+}
 export type ToPhone =
   | { type: 'suggestions'; workspaceId: string; itemId: string; replies: string[] }
+  | { type: 'running'; items: RemoteJob[]; guided: boolean }
+  | { type: 'notice'; message: string }
   | { type: 'hello'; host: string; version: string }
   | { type: 'workspaces'; items: RemoteWorkspace[] }
   | { type: 'spaces'; items: RemoteSpace[] }
@@ -171,6 +193,8 @@ export type FromPhone =
   | { type: 'oncall:setSeverity'; id: string; severity: Severity }
   | { type: 'oncall:approve'; id: string; proposalId: string }
   | { type: 'oncall:dismissProposal'; id: string; proposalId: string }
+  | { type: 'running' }
+  | { type: 'running:stop'; id: string }
   | { type: 'permission'; requestId: string; decision: 'allow' | 'always' | 'deny' }
   | { type: 'question'; requestId: string; answers: Record<string, string>; response?: string }
 
